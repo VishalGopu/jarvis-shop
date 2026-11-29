@@ -13,13 +13,13 @@ import { lineText, unitPrice } from "./public/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
 import { ask, llmProvider } from "./src/llm.js";
-import { parse, applyToCart } from "./src/parser.js";
+import { parse, applyToCart, primary as parserName } from "./src/parser.js";
 import { fmtClock } from "./src/telephony.js";
 import { recentSms, smsProvider } from "./src/sms.js";
 import { say, replyLang } from "./src/phrases.js";
 import { attachVoice, handlePhoneTool } from "./src/voice.js";
 
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" };
 const json = (res, code, obj) => { res.writeHead(code, { "Content-Type": "application/json", ...CORS }); res.end(JSON.stringify(obj)); };
 const body = (req) => new Promise((ok, no) => { const c = []; let n = 0; req.on("data", (d) => { n += d.length; if (n > 8e6) { no(new Error("request too large")); req.destroy(); } else c.push(d); }); req.on("end", () => ok(Buffer.concat(c))); req.on("error", no); });
@@ -43,7 +43,7 @@ const view = (o) => ({ id: o.id, number: o.number, lines: o.lines, total: o.tota
 
 async function app(req, res, url, role) {
   try {
-    if (url.pathname === "/api/config") return json(res, 200, { menu: menuView(), profile: profileView(), sarvam: sarvamEnabled(), mock: isMock(), parser: process.env.PARSER || (process.env.LLAMA_URL ? "llama" : process.env.OLLAMA_URL ? "ollama" : "rules") });
+    if (url.pathname === "/api/config") return json(res, 200, { menu: menuView(), profile: profileView(), sarvam: sarvamEnabled(), mock: isMock(), parser: parserName() });
 
     // One customer turn: audio(wav b64) | text -> updated cart + spoken reply
     if (req.method === "POST" && url.pathname === "/api/turn") {
@@ -213,7 +213,7 @@ async function app(req, res, url, role) {
 async function serveStatic(res, pathname) {
   const path = pathname === "/" ? "/index.html" : ["/counter", "/kitchen", "/owner", "/admin"].includes(pathname) ? pathname + ".html" : pathname;
   if (path.includes("..")) return json(res, 400, {});
-  try { const buf = await readFile(new URL("./public" + path, import.meta.url)); res.writeHead(200, { "Content-Type": types[extname(path)] || "application/octet-stream" }); res.end(buf); }
+  try { const buf = await readFile(new URL("./public" + path, import.meta.url)); res.writeHead(200, { "Content-Type": types[extname(path)] || "application/octet-stream", "Cache-Control": "no-cache" }); res.end(buf); }
   catch (e) { if (e.code === "ENOENT") return json(res, 404, { error: "not found" }); throw e; }
 }
 
@@ -299,7 +299,7 @@ async function gateway(req, res) {
   }
 }
 const server = http.createServer(gateway);
-server.listen(process.env.PORT || 3000, "0.0.0.0", () => console.log(`Chitragupta for Shops on :${process.env.PORT || 3000}  mode=${isMulti() ? "multi-shop" : "single-shop"}  sarvam=${sarvamEnabled()}  parser=${process.env.PARSER || (process.env.LLAMA_URL ? "llama" : process.env.OLLAMA_URL ? "ollama" : "rules")}`));
+server.listen(process.env.PORT || 3000, "0.0.0.0", () => console.log(`Chitragupta for Shops on :${process.env.PORT || 3000}  mode=${isMulti() ? "multi-shop" : "single-shop"}  sarvam=${sarvamEnabled()}  parser=${parserName()}`));
 // Phone orders: a telephony provider streams each call to /voice?shop=<code>&key=<VOICE_KEY> (see src/voice.js)
 // VOICE_PORT puts the call endpoint on its own port, so a public tunnel can expose just that and not the whole shop API
 const voiceServer = process.env.VOICE_PORT ? http.createServer((q, r) => (q.url.startsWith("/phone/") ? handlePhoneTool(q, r, voiceHooks) : (r.writeHead(404), r.end()))).listen(process.env.VOICE_PORT, "0.0.0.0") : server;
