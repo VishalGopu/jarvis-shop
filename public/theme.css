@@ -201,7 +201,7 @@ th { color: var(--muted); font-size: 12px; font-weight: 600; }
 .welcome { padding: 24px; background: var(--navy); color: #fff; }
 .welcome .hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
 .welcome .hero p { color: #ffffffcc; }
-.welcome .btn.tertiary { color: #fff; }
+.welcome .btn.tertiary, .welcome .btn.secondary { color: #fff; }
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .page > header { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 8px; }
 .page > .scroll { padding: 0 24px 16px; }
@@ -247,3 +247,21 @@ th { color: var(--muted); font-size: 12px; font-weight: 600; }
 .chip.success-tone, .chip.warning-tone { border-color: transparent; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---- guided tour ---- */
+.tour { position: fixed; inset: 0; z-index: 100; }
+.tour.dim { background: rgba(3, 10, 22, .6); }
+.tour-ring { position: fixed; display: none; border-radius: 16px; box-shadow: 0 0 0 3px var(--primary), 0 0 0 9999px rgba(3, 10, 22, .6); pointer-events: none; transition: left .25s, top .25s, width .25s, height .25s; }
+.tour-card { position: fixed; width: min(360px, calc(100vw - 24px)); box-sizing: border-box; padding: 16px 18px 14px; border-radius: 20px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+.tour-top { display: flex; justify-content: space-between; align-items: center; }
+.tour-skip { border: 0; background: none; color: var(--secondary); font: inherit; font-weight: 600; padding: 8px 4px; min-height: 40px; cursor: pointer; }
+.tour-title { margin: 4px 0 6px; font-size: 20px; }
+.tour-body { margin: 0 0 14px; color: var(--muted); line-height: 1.45; }
+.tour-nav { display: flex; align-items: center; gap: 8px; }
+.tour-dots { display: flex; gap: 6px; flex: 1; }
+.tour-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.tour-dots i.on { background: var(--primary); width: 18px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { .tour-ring { transition: none; } }
+
+/* ---- desktop / tablet: use the width instead of a phone column ---- */
+.mainCol, .side { display: contents; }

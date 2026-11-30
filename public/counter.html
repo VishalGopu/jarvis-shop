@@ -1,11 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chitragupta Counter</title><link rel="icon" href="favicon.svg"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" content="#f5f9fc" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#07111f" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="theme.css"></head><body>
-<div class="app">
+<div class="app counter">
   <div id="top"></div>
   <div id="banners"></div>
+  <section class="mainCol">
   <div class="hscroll hide" id="ready"></div>
   <main class="scroll stack" id="cart"></main>
+  </section>
+  <aside class="side">
   <form class="inputbar hide" id="textRow" style="padding:4px 16px 12px"><input id="txt" placeholder="Type the order" autocomplete="off"><button class="iconbtn" aria-label="Send" id="send"></button></form>
   <div class="total">
     <div class="grow"><div class="small" id="count">No items yet</div><div class="display" id="total">₹0</div></div>
@@ -18,11 +21,13 @@
     <button class="mic" id="mic"></button>
     <button class="btn" id="checkout" disabled>Checkout</button>
   </div>
+  </aside>
 </div>
 <script type="module">
 import { say, post, get, setServer, base, events, speakText } from "/common.js";
 import { $, esc, icon, status, banners, sheet, askText, micButton, topBar } from "/ui.js";
 import { fmtQty, unitPrice } from "/units.js";
+import { registerTour } from "/tour.js";
 import { art } from "/art.js";
 setServer(false);
 let cfg = { menu: { shop: "Chitragupta", items: [] }, mock: true, profile: { payWhen: "before", words: {} } };
@@ -36,6 +41,12 @@ async function loadCfg() {
   try { const c = await get("/api/config"); if (c.error) throw new Error(c.error); cfg = c; }
   catch { return msg.show(`Can't reach the shop at ${base() || location.origin}. Use the switcher (top right) to change the server.`); }
   setShop(cfg.menu.shop);
+  registerTour("counter", [
+    { title: "Take an order", body: "Hold the mic and say it the way a customer would, like “two dosas and a coffee”." , sel: "#mic" },
+    { sel: ".dish", title: "Or just tap", body: "Tap a picture on the menu to add that item." },
+    { sel: "#total", title: "Check the bill", body: "Items and the running total show up as you add them." },
+    { sel: "#checkout", title: "Checkout", body: "Collect payment. The order then goes straight to the kitchen." },
+  ]);
   $("table").classList.toggle("hide", !cfg.profile.table); $("payAfter").classList.toggle("hide", !after());
   recalc(); loadReady();
 }

@@ -7,6 +7,7 @@ try { const q = new URLSearchParams(location.search), r = localStorage.getItem("
 <div class="app" id="app"></div>
 <script type="module">
 import { base, get, post, setServer } from "/common.js";
+import { startTour } from "/tour.js";
 import { $, esc, icon, logo, banner, choice, pinPad, ROLES, enterRole, signOut, copyText, shareCode, ls } from "/ui.js";
 setServer(false);
 const picking = new URLSearchParams(location.search).has("pick");
@@ -23,9 +24,16 @@ const changeServer = () => { if (setServer(true)) location.reload(); };
 const roleCards = (selected) => `<div class="stack">${Object.entries(ROLES).map(([k, r]) => choice(k, r.label, r.blurb, r.icon, k === selected)).join("")}</div>`;
 const onChoice = (fn) => $("app").querySelectorAll("[data-choice]").forEach((b) => (b.onclick = () => fn(b.dataset.choice)));
 
+const INTRO = [
+  { title: "Welcome", body: "Chitragupta takes shop orders by voice. First, let\'s sign this device in to a shop. It takes under a minute." },
+  { sel: "#start", title: "Start here", body: "Tap <b>Get started</b> to join a shop that already exists, or to create your own." },
+];
+const guide = (key, steps) => setTimeout(() => startTour(key, steps), 450);     // once per screen; skippable; ignores steps not on screen
 function welcome(problem) {
   $("app").innerHTML = `<div class="page welcome"><div class="hero">${logo()}<h1 class="display" style="margin-top:16px">Chitragupta for Shops</h1><p>Speak the order. We do the rest.</p></div>
-    <div class="stack tight">${problem ? banner(problem, "error") : ""}<button class="btn block" id="start">${problem ? "Try again" : "Get started"}</button><button class="btn tertiary block" id="server">Change server</button></div></div>`;
+    <div class="stack tight">${problem ? banner(problem, "error") : ""}<button class="btn block" id="start">${problem ? "Try again" : "Get started"}</button><button class="btn secondary block" id="how">Show me how to sign in</button><button class="btn tertiary block" id="server">Change server</button></div></div>`;
+  $("how").onclick = () => startTour("intro", INTRO, { force: true });
+  if (!problem) setTimeout(() => startTour("intro", INTRO), 600);                // first visit only; skippable
   $("start").onclick = () => (problem ? location.reload() : mode.multi ? setup() : roles());
   $("server").onclick = changeServer;
 }
@@ -37,6 +45,7 @@ function roles() {
     footer: joined ? '<button class="btn tertiary block" id="leave">Leave this shop</button>' : '<button class="btn tertiary block" id="server">Change server</button>' });
   onChoice(async (role) => { const err = await enterRole(role); if (err) { if (/unknown shop/.test(err)) { ls.del("code"); setup(); } fail(err); } });
   if (joined) $("leave").onclick = signOut; else $("server").onclick = changeServer;
+  guide("roles", [{ sel: '[data-choice="counter"]', title: "What is this device for?", body: "Counter takes orders, Kitchen sees them, Owner runs the shop. You can switch any time from the top corner." }]);
 }
 
 function setup() {
@@ -45,18 +54,28 @@ function setup() {
     footer: '<button class="btn tertiary block" id="server">Change server</button>' });
   onChoice((k) => (k === "join" ? join() : createType()));
   $("server").onclick = changeServer;
+  guide("setup", [
+    { sel: '[data-choice="join"]', title: "Joining a shop?", body: "Choose this if the owner already set the shop up. Ask them for the <b>shop code</b>." },
+    { sel: '[data-choice="create"]', title: "Owner? Create one", body: "Pick a shop type, name it and set an <b>owner PIN</b>. You get a code to share with your team." },
+  ]);
 }
 
 function join() {
   let role = null, pin = "";
   page({ title: "Join your shop", subtitle: "Ask the owner for the shop code (Owner → Shop).", back: setup, step: [3, 4],
-    body: `<label class="field"><span>Shop code</span><input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:4px"></label><p class="small muted">This device is the</p><div id="rolecards">${roleCards()}</div><div id="pinbox" class="stack hide"><h2 class="label">Owner PIN</h2><div id="pinpad"></div></div>`,
+    body: `<label class="field"><span>Shop code</span><input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:4px"></label>${mode.demo ? `<div class="demo-shop card" style="margin:8px 0;padding:10px 12px"><div class="small muted">TEST SHOP (try it out)</div><div>Code <b style="letter-spacing:3px">${esc(mode.demo.code)}</b> · Owner PIN <b style="letter-spacing:3px">${esc(mode.demo.pin)}</b></div><button type="button" class="btn secondary" id="usedemo" style="margin-top:8px">Use test shop</button></div>` : ""}<p class="small muted">This device is the</p><div id="rolecards">${roleCards()}</div><div id="pinbox" class="stack hide"><h2 class="label">Owner PIN</h2><div id="pinpad"></div></div>`,
     footer: '<button class="btn block" id="go" disabled>Join</button>' });
   const code = () => $("code").value.trim().toUpperCase();
   const sync = () => ($("go").disabled = code().length < 4 || !role || (role === "owner" && pin.length < 4));
   const pad = pinPad($("pinpad"), (v) => { pin = v; sync(); });
   const bind = () => onChoice((k) => { role = k; $("rolecards").innerHTML = roleCards(role); bind(); $("pinbox").classList.toggle("hide", role !== "owner"); if (role !== "owner") pad.reset(); sync(); });
   bind(); $("code").oninput = sync;
+  guide("join", [
+    { sel: "#code", title: "Enter the shop code", body: "The owner finds it in Owner → Shop. It's 6 letters and numbers." },
+    { sel: "#rolecards", title: "Pick this device's job", body: "<b>Counter</b> and <b>Kitchen</b> need only the code. <b>Owner</b> also asks for the owner PIN." },
+    { sel: "#usedemo", title: "Just looking around?", body: "Tap here to fill in the test shop, then choose Counter to try it." },
+  ]);
+  if (mode.demo) $("usedemo").onclick = () => { $("code").value = mode.demo.code; sync(); };
   $("go").onclick = async () => {
     fail(""); $("go").disabled = true;
     ls.set("code", code()); ["counter", "kitchen", "owner"].forEach((r) => ls.del("tok_" + r));
@@ -72,6 +91,7 @@ function createType(selected = null) {
     footer: `<button class="btn block" id="next" ${selected ? "" : "disabled"}>Next</button>` });
   onChoice((k) => createType(k));
   $("next").onclick = () => createDetails(selected);
+  guide("createType", [{ sel: "[data-choice]", title: "Pick the closest match", body: "This only sets defaults, such as whether customers pay first or after. You can change things later." }]);
 }
 function createDetails(profile) {
   const pinInput = (id, label) => `<label class="field"><span>${label}</span><input id="${id}" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>`;
@@ -80,6 +100,7 @@ function createDetails(profile) {
     footer: '<button class="btn block" id="mk" disabled>Create shop</button>' });
   const sync = () => ($("mk").disabled = $("nm").value.trim().length < 2 || !/^\d{4,6}$/.test($("pin").value) || $("pin").value !== $("again").value);
   ["nm", "pin", "again"].forEach((id) => ($(id).oninput = sync));
+  guide("createDetails", [{ sel: "#pin", title: "Choose an owner PIN", body: "4 to 6 digits. It protects sales and settings, and you'll need it to open Owner on any device. Remember it." }]);
   $("mk").onclick = async () => {
     fail(""); $("mk").disabled = true;
     let r; try { r = await post("/api/shops", { name: $("nm").value, profile, pin: $("pin").value }); } catch (e) { r = { error: e.message }; }
@@ -95,6 +116,7 @@ function ready(shop) {
   $("copy").onclick = async () => note((await copyText(shop.code)) ? "Shop code copied." : "Copy isn't available here.");
   $("share").onclick = async () => note(await shareCode(shop.name, shop.code));
   $("open").onclick = () => enterRole("owner");
+  guide("ready", [{ sel: ".codecard", title: "Share this code", body: "Counter and kitchen phones join with it. Only you need the PIN." }]);
 }
 
 try {

@@ -1,5 +1,6 @@
 // Web versions of the Android components (android/.../ui/components and ui/shell), shared by every page.
 import { recordWav, get, post, setServer } from "/common.js";
+import { replayTour } from "/tour.js";
 
 export const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -151,13 +152,14 @@ export function signOut() { ["code", "role", "tok_counter", "tok_kitchen", "tok_
 export function topBar(el, role, onError) {
   if (ls.get("multi") !== "1" || ls.get("tok_" + role)) { ls.set("role", role); try { sessionStorage.setItem("role", role); } catch {} }   // this tab uses this role's token
   el.className = "top";
-  el.innerHTML = `<span class="name">Chitragupta for Shops</span><span>${ROLES[role].label}</span><button class="iconbtn" aria-label="Switch to Counter, Kitchen or Owner" aria-expanded="false">${icon("swap")}</button><div class="menu hide">${Object.entries(ROLES).map(([k, r]) => `<button data-go="${k}">${icon(r.icon)}<span>${r.label}${k === role ? " ✓" : ""}</span></button>`).join("")}<hr><button data-go="server">Change server</button><button data-go="start">Start screen</button></div>`;
+  el.innerHTML = `<span class="name">Chitragupta for Shops</span><span>${ROLES[role].label}</span><button class="iconbtn" aria-label="Switch to Counter, Kitchen or Owner" aria-expanded="false">${icon("swap")}</button><div class="menu hide">${Object.entries(ROLES).map(([k, r]) => `<button data-go="${k}">${icon(r.icon)}<span>${r.label}${k === role ? " ✓" : ""}</span></button>`).join("")}<hr><button data-go="tour">Take the tour</button><button data-go="server">Change server</button><button data-go="start">Start screen</button></div>`;
   const menu = el.querySelector(".menu"), toggle = el.querySelector(".iconbtn");
   const show = (on) => { menu.classList.toggle("hide", !on); toggle.setAttribute("aria-expanded", on); };
   toggle.onclick = () => show(menu.classList.contains("hide"));
   document.addEventListener("click", (e) => { if (!el.contains(e.target)) show(false); });
   menu.onclick = async (e) => {
     const go = e.target.closest("[data-go]")?.dataset.go; if (!go) return; show(false);
+    if (go === "tour") { replayTour(); return; }
     if (go === "server") { if (setServer(true)) location.reload(); return; }
     if (go === "start") { ls.del("role"); location.href = "index.html?pick"; return; }
     if (go !== role) { const err = await enterRole(go); if (err) onError?.(err); }

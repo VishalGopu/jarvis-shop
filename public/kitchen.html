@@ -13,6 +13,7 @@
 import { post, get, setServer, events, speakText, beep } from "/common.js";
 import { $, esc, icon, status, empty, skeleton, banners, sheet, askText, confirmDialog, micButton, topBar, choice, clockTime, ls } from "/ui.js";
 import { fmtQty, lineText } from "/units.js";
+import { registerTour } from "/tour.js";
 setServer(false);
 let who = ls.get("kwho"), orders = [], upcoming = [], chefs = [], mode = "station", menu = [], fulfil = "kitchen", W = {}, payAfter = false, loaded = false;
 const msg = banners($("banners"));
@@ -29,6 +30,10 @@ async function load() {
     const cfg = await get("/api/config");
     orders = k.orders; upcoming = k.upcoming || []; chefs = k.chefs; mode = k.mode; fulfil = k.fulfil || "kitchen"; W = k.words || {};
     menu = cfg.menu.items; payAfter = cfg.profile?.payWhen === "after"; setShop(cfg.menu.shop); loaded = true;
+    registerTour("kitchen", [
+      { sel: "#main", title: "Orders land here", body: "Each order appears the moment it is paid, with what to make and how long it has waited." },
+      { sel: ["#chefDock", "#boardDock"], title: "Say it when it's ready", body: "Hold the mic and say “order 104 ready”, or tap the button on an order. The counter is told straight away." },
+    ], { delay: 1200 });
   } catch (e) { msg.show("Can't reach the shop: " + e.message); if (!loaded) $("main").innerHTML = empty(`Couldn't load ${(W.station || "kitchen").toLowerCase()}`, "Check the server and try again.", "swap", '<button class="btn" data-retry>Try again</button>'); return; }
   render();
 }

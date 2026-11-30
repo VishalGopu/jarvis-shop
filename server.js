@@ -5,8 +5,9 @@ import { stt, tts, sarvamEnabled } from "./src/sarvam.js";
 import { wavDuration } from "./src/audio.js";
 import { createQr, verifyPaid, isMock } from "./src/pay.js";
 import { runIn, isMulti, cur } from "./src/tenant.js";
-import { loadState } from "./src/store.js";
-import { verifyPayToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES } from "./src/tenants.js";
+import { loadState, saveState } from "./src/store.js";
+import { sampleState } from "./src/demo.js";
+import { verifyPayToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
 import { allowed, track, usageView } from "./src/usage.js";
 import { startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setCatalog, findDish } from "./src/orders.js";
 import { lineText, unitPrice } from "./public/units.js";
@@ -259,7 +260,7 @@ async function gateway(req, res) {
   if (req.method === "OPTIONS") { res.writeHead(204, { ...CORS, ...(req.headers["access-control-request-private-network"] === "true" ? { "Access-Control-Allow-Private-Network": "true" } : {}) }); return res.end(); }
   try {
     if (p === "/api/health") return json(res, 200, { ok: true, multi: isMulti(), shopsLoaded: tenants.size });
-    if (p === "/api/mode") return json(res, 200, { multi: isMulti(), types: Object.values(profiles).map((x) => ({ id: x.id, label: x.label })) });
+    if (p === "/api/mode") return json(res, 200, { multi: isMulti(), types: Object.values(profiles).map((x) => ({ id: x.id, label: x.label })), demo: demoOn() ? { code: DEMO.code, pin: DEMO.pin } : null });
     if (p.startsWith("/phone/")) return await handlePhoneTool(req, res, voiceHooks);
     if (p.startsWith("/pay/")) return await payRoute(req, res, p);
     if (!p.startsWith("/api/")) return await serveStatic(res, p);
@@ -298,6 +299,8 @@ async function gateway(req, res) {
     console.error(e); if (!res.headersSent) json(res, 500, { error: e.message });
   }
 }
+// first start with DEMO_SHOP on: create the test shop and give it sample orders
+if (demoOn()) { const shop = await ensureDemoShop(); if (shop) saveState(shop.id, sampleState(shop.profile)); console.log(`Test shop ready: code ${DEMO.code}, owner PIN ${DEMO.pin}`); }
 const server = http.createServer(gateway);
 server.listen(process.env.PORT || 3000, "0.0.0.0", () => console.log(`Chitragupta for Shops on :${process.env.PORT || 3000}  mode=${isMulti() ? "multi-shop" : "single-shop"}  sarvam=${sarvamEnabled()}  parser=${parserName()}`));
 // Phone orders: a telephony provider streams each call to /voice?shop=<code>&key=<VOICE_KEY> (see src/voice.js)
