@@ -24,6 +24,14 @@ assert.equal(settle(o, "cash"), null, "cannot pay twice");
 // cancelling a slip puts the stock back
 const before = itemById("milk").stock; const c = createOrder([{ id: "milk", qty: 4 }]); assert.equal(itemById("milk").stock, before - 4); cancelOrder(c.id); assert.equal(itemById("milk").stock, before);
 // parser understands units and notes
+// finishing phrases end the order even when the model misses them (here the "model" never sets checkout)
+{ const realFetch = globalThis.fetch; let calls = 0; process.env.PARSER = "groq";
+  globalThis.fetch = async () => (calls++, { ok: true, json: async () => ({ choices: [{ message: { content: '{"items":{},"remove":{},"checkout":false,"clear":false}' } }] }) });
+  for (const s of ["That's all.", "That’s it, thank you.", "No, nothing else.", "That is all please", "Done."]) assert.equal((await P.parse(s)).checkout, true, s);
+  assert.equal(calls, 0, "a bare finishing phrase needs no model call");
+  assert.equal((await P.parse("One kilo rice, that's all.")).checkout, true); assert.equal(calls, 1);
+  for (const s of ["Is that all?", "That's not all, add sugar", "That's all the rice I need, add dal too"]) assert.equal((await P.parse(s)).checkout, false, s);
+  globalThis.fetch = realFetch; }
 const p = await (async () => { process.env.PARSER = "rules"; return P.parse("half kilo sugar, ripe tomatoes 2 kg and 3 packets maggi, that's all"); })();
 assert.deepEqual(p.items, { sugar: 0.5, tomato: 2, maggi: 3 }); assert.equal(p.notes.tomato, "ripe"); assert.equal(p.checkout, true);
 assert.deepEqual(P.applyToCart([{ id: "sugar", qty: 0.5 }], p).find((x) => x.id === "sugar"), { id: "sugar", qty: 1 });

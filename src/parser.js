@@ -74,8 +74,14 @@ const providers = {
 };
 export function primary() { return process.env.PARSER || (process.env.GROQ_API_KEY ? "groq" : process.env.LLAMA_URL ? "llama" : process.env.OLLAMA_URL ? "ollama" : "rules"); }
 
+// "That's all" ends an order. Models sometimes miss it, so these finishing phrases are recognised here, whatever the model says.
+const FINISH = "(?:that['’]?s (?:all|it)|that is (?:all|it)|nothing else)", TAIL = "(?:[\\s,.!]+(?:thank you|thanks|please))?[\\s.!]*$";
+const ENDS_FINISHED = new RegExp("\\b" + FINISH + TAIL, "i");
+const ONLY_FINISHED = new RegExp("^\\s*(?:(?:ok|okay|yes|no)[\\s,.!]+)?(?:" + FINISH + "|i['’]?m done|done)" + TAIL, "i");
+
 export async function parse(text) {
   const name = primary(); const t0 = Date.now();
+  if (ONLY_FINISHED.test(text)) return { items: {}, notes: {}, remove: {}, checkout: true, clear: false, via: "rules(finish)", ms: Date.now() - t0 };
   // A single explicit decrease has an unambiguous cart meaning; handle it
   // before a model can accidentally classify the quantity as an addition.
   if (/^\s*(?:please\s+)?(?:reduce|decrease|subtract)\b/i.test(text) && !/\b(add|give|order|include)\b/i.test(text)) {
@@ -85,7 +91,7 @@ export async function parse(text) {
   try {
     if (name === "rules") return { ...(await providers.rules(text)), via: name, ms: Date.now() - t0 };
     if (!allowed("llm")) throw new Error("daily model limit reached");
-    const r = await llmGate(() => providers[name](text)); track("llm"); return { ...r, via: name, ms: Date.now() - t0 };      // shared model server: bounded concurrency, metered per shop
+    const r = await llmGate(() => providers[name](text)); track("llm"); return { ...r, checkout: r.checkout || ENDS_FINISHED.test(text), via: name, ms: Date.now() - t0 };      // shared model server: bounded concurrency, metered per shop
   }
   catch (e) { console.warn(`parser ${name} failed (${e.message}); using rules`); const r = await providers.rules(text); return { ...r, via: "rules(fallback)", ms: Date.now() - t0 }; }
 }
