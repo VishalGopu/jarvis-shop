@@ -1,5 +1,5 @@
 // Web versions of the Android components (android/.../ui/components and ui/shell), shared by every page.
-import { recordWav, post, setServer } from "/common.js";
+import { recordWav, get, post, setServer } from "/common.js";
 
 export const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -133,6 +133,8 @@ export const choice = (key, title, body, ic, selected = false) => `<button type=
 
 /** Open a role on this device. Multi-shop devices sign in first (shop code, plus the PIN for the owner). Returns an error message or null. */
 export async function enterRole(role, pin) {
+  // the browser may remember multi-shop mode from an earlier run at this address, so ask the server which mode it is in now
+  if (ls.get("multi") === "1" && !ls.get("tok_" + role)) { try { if ((await get("/api/mode")).multi === false) ls.set("multi", "0"); } catch { return "Can't reach the shop."; } }
   if (ls.get("multi") === "1" && !ls.get("tok_" + role)) {
     const code = ls.get("code"); if (!code) { location.href = "index.html?pick"; return null; }
     if (role === "owner" && pin === undefined) { pin = await askPin(); if (pin === null) return null; }

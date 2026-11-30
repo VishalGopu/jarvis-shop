@@ -1,130 +1,229 @@
 # Chitragupta for Shops
 
-**A voice-first AI business partner for small shops, in the owner's own language.**
-Speak the order. Get paid. Never miss a call. Know your business.
+**Speak the order. The shop does the rest.**
 
-Built for the Paytm AI track (*an AI business partner for every merchant*) on **Sarvam AI** Indian-language voice and **Paytm** UPI payments.
+A voice-first ordering assistant for India's small food stalls, restaurants and kirana stores, in Telugu, Hindi and English.
 
-[![Release](https://img.shields.io/badge/release-v1-blue)](../../releases/tag/v1) &nbsp; **[Download the Android app (APK)](../../releases/latest)**
+**Theme:** Livelihoods and small business
+
+**[Live app](https://shop.golla.in/)** &nbsp;·&nbsp; **[Android APK](../../releases/latest)** &nbsp;·&nbsp; **[Run it with one command](#run-it)**
 
 ---
 
 ## The problem
-A small shop is run by one overloaded owner with paper slips, memory and WhatsApp.
-Orders are slow and wrong in the rush, payments are not tied to orders, calls go unanswered while hands are full,
-nobody tells the owner what is selling, and the software that exists is English-only and built for chains.
 
-## What it does
-| | |
-|---|---|
-| **Voice ordering** | The counter person or customer says the order in Telugu, Hindi or English. A menu-constrained parser turns it into a cart; prices always come from the shop's catalog, never from a model. |
-| **Kitchen that talks** | Each cook gets one task at a time on their own phone, spoken in their language. Finishing it assigns the next. "Order N is ready" is announced at the counter. |
-| **Payments tied to orders** | UPI QR (Paytm adapter, demo mode included). An order reaches the kitchen only after the payment provider confirms, never on the customer's word. |
-| **Pickup codes** | Every order gets a 4-digit code when it is placed. The counter checks it before billing or handing over, so the right person collects the right order. |
-| **AI phone assistant** | The owner forwards missed calls to a number answered by a Sarvam voice agent. It speaks the caller's language, reads the menu and prices, books the order for a pickup time, and reads out the pickup code. The kitchen hears about it, and starts cooking 30 minutes before pickup. |
-| **Owner copilot** | Daily briefing, "ask anything" about sales and stock, restock advice from sales pace. |
-| **Many shops, one backend** | Shops sign up, get a shop code, and pair counter / kitchen / owner phones. Data, stock and live updates are isolated per shop. |
+A small shop is often run by one busy owner with paper slips and memory. In the rush, orders are shouted or scribbled,
+so items get missed. Payments are not linked to orders. Calls go unanswered while hands are full. At night, nobody can say
+what sold or what to prepare tomorrow. Billing apps ask for typing and tapping through menus, often in English.
 
-**Who pays when:** counter orders in the tiffin shop are paid when ordering; phone orders are paid at the counter when collected (`payLater`).
-Restaurant and kirana shop types are pay-after for every order.
+## What you do by speaking
 
-## Architecture
-```
- Counter phone        Kitchen phone         Owner phone          Caller (any phone)
-  mic · QR · code      spoken tasks         briefing · setup      calls the shop / forwarded number
-        \                   |                    /                          |
-         \                  |                   /                  Sarvam Voice Agent (hosted)
-          ────── Node backend (plain JS, JSON files, SSE) ──────  ←  HTTP tools: menu · check · book
-                 |                 |                  |
-        Sarvam cloud        Order parser               Paytm / mock
-   Saaras STT · Bulbul TTS  Groq or Sarvam 30B · rules      UPI QR + status
-```
-Exposed to the internet through a Cloudflare tunnel: one hostname for the app, one for the call endpoints only.
+| Task | Today | With Chitragupta |
+|---|---|---|
+| **Take an order** | write it down, or tap through a menu | Say *"two dosa and one tea"*. The cart and total appear. Say *"remove one tea"* to correct it and *"that's all"* to get the payment QR. |
+| **Tell the kitchen** | shout, or pass a slip | The order reaches the cook's phone and is read aloud in their language. The cook says *"done"* and gets the next task. |
+| **Mark an order ready** | call it out | Say *"order 104 ready"* or *"2 dosa ready"*. The counter announces it. |
+| **Check the business** | count slips | Ask *"How much did I sell today?"* or *"What should I prepare tomorrow?"* and hear the answer. |
+| **Take a phone order** | stop work to answer | A voice agent answers forwarded calls, reads the menu, books a pickup time and reads out a pickup code. |
 
-## Get the app
-1. Download `chitragupta-v1.apk` from the [latest release](../../releases/latest) and install it (allow "install unknown apps").
-2. Open it. The release build connects to the demo server by itself. Ask the team for a demo **shop code** and role
-   (Counter and Kitchen need only the code; Owner also needs the PIN).
-3. The small **swap icon** in the top-right corner switches between Counter, Kitchen and Owner.
+Tapping and typing work everywhere as a backup, for noisy moments or when no voice key is set.
 
-The APK is a debug-signed demo build. To point it at your own server: `./gradlew assembleDebug -PserverUrl=https://your.host`.
+### Also built in
+- **Prices come from the shop's menu**, never from an AI model.
+- **Payment before cooking** where the shop wants it: the server confirms payment, not the customer's word. Payments are simulated in this prototype.
+- **Pickup codes**, so the right person collects the right order.
+- **Many shops on one server:** each has its own menu, stock and orders, joined with a shop code.
 
-## Run with Docker
+## Run it
+
+You need Docker. No keys and no `.env` file are needed.
+
 ```bash
-docker compose up --build   # http://localhost:3000
+git clone https://github.com/VishalGopu/jarvis-shop.git
+cd jarvis-shop
+docker compose up --build
 ```
-It starts without a `.env` file or any keys; voice input then answers "Voice key not set". To turn on voice and the other
-features, copy `.env.example` to `.env`, fill it in and start again.
 
-## Run your own server
+Open **http://localhost:3000**.
+
+### Two-minute tour without keys
+Without a key, **spoken input is off** (the app says "Voice key not set"), so type the same words instead.
+
+1. Press **Get started** and choose **Counter**.
+2. Tap the keyboard icon and send `two dosa and one tea`, then `that's all`.
+3. On the payment QR, press **Simulate payment (demo)**. Note the pickup code.
+4. Use the swap icon (top right) to open **Kitchen**, choose **Just show all orders** and press **Ready**.
+5. Switch back to **Counter**, tap the ready order, enter the pickup code and hand it over.
+6. Switch to **Owner** and tap **How much did I sell today?**
+
+### Turn on voice
 ```bash
-npm install
-cp .env.example .env        # add SARVAM_API_KEY (and LLAMA_URL if you run a local model)
-TENANCY=multi npm start     # multi-shop mode, http://localhost:3000   (plain `npm start` = one shop)
+cp .env.example .env     # set SARVAM_API_KEY
+docker compose up --build
 ```
-No key? Typed input, the rules parser and the browser's own voice still work.
-Create a shop from the app (or `POST /api/shops` with `{"name","profile","pin"}` and your `SIGNUP_KEY`) to get a shop code.
+Then tap the microphone, speak, and tap again. Browsers allow the microphone only on `localhost` or over HTTPS.
 
-### Shop types (`profiles/*.json`)
-| Profile | Fulfilment | Payment | Flow |
-|---|---|---|---|
-| `canteen` | kitchen | before | speak → pay → chefs cook → announce |
-| `tiffin` | kitchen | before (phone orders pay at pickup) | counter: speak → pay → cook · phone: book → cook → pay at counter |
-| `restaurant` | kitchen + table | after the meal | speak → slip to kitchen → served → bill |
-| `kirana` | pack (picker) | after packing | speak → slip to picker → UPI or cash at handover |
+## API keys and environment variables
 
-### Phone orders
-The full setup (agent prompt, the three tools, deployment, forwarding codes, costs, gotchas) is in
-**[docs/SARVAM_PHONE_AGENT.md](docs/SARVAM_PHONE_AGENT.md)**. In short:
-1. Run the server with `VOICE_KEY`, `VOICE_PORT=3001`, `VOICE_SHOPS=<shop code>`, `PHONE_AGENT_NUMBER`, `PUBLIC_URL`.
-2. Expose port 3001 (call endpoints only) with a tunnel, and port 3000 for the app.
-3. In Sarvam, create an agent with the prompt from the doc and three API tools (`get_menu`, `check_order`, `book_order`), attach the bearer credential, and deploy it to your number.
-4. The owner dials `**61*<number>**15#` from the shop SIM. `##61#` turns forwarding off.
+**All are optional.** The app starts with none of them. To set them, copy [`.env.example`](.env.example) to `.env`.
+That file has the common ones; add any other from the tables below.
 
-A pay-by-SMS-link path (with a simulated Paytm checkout page) is built but parked behind `PHONE_PAY=link`.
+### API keys
+| Variable | Service | Turns on |
+|---|---|---|
+| `SARVAM_API_KEY` | [Sarvam AI](https://dashboard.sarvam.ai) | spoken input and Sarvam voices |
+| `GROQ_API_KEY` | Groq | hosted model for orders and owner questions; used first when set |
+| `LLAMA_KEY` | your own model server | needed only if that server asks for a key |
+| `PAYTM_MID`, `PAYTM_MERCHANT_KEY` | Paytm | real payments, with `PAYMENT_MODE=paytm` |
+| `EXOTEL_SID`, `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN` | Exotel | text messages, with `SMS_PROVIDER=exotel` |
 
-### Key settings (`.env.example` has the full list)
+### Secrets you choose
 | Variable | Purpose |
 |---|---|
-| `SARVAM_API_KEY` | speech-to-text and text-to-speech |
-| `GROQ_API_KEY`, `GROQ_MODEL` | hosted order-parsing and copilot model on Groq (default `openai/gpt-oss-20b`); used first when the key is set |
-| `LLAMA_URL`, `LLAMA_KEY` | self-hosted order-parsing model (optional, rules parser works without any model) |
-| `TENANCY=multi`, `SIGNUP_KEY` | many shops; invite key so strangers cannot create shops |
-| `VOICE_KEY`, `VOICE_PORT`, `VOICE_SHOPS` | phone endpoints: bearer key, own port, allowed shop codes |
-| `PHONE_AGENT_NUMBER`, `PUBLIC_URL`, `PHONE_LEAD_MIN` | forwarding number shown to owners; public app URL; minutes before pickup a phone order starts cooking (30) |
-| `PAYMENT_MODE` | `mock` (default) or `paytm` with `PAYTM_MID`, `PAYTM_MERCHANT_KEY`, `PAYTM_HOST` |
+| `VOICE_KEY` | protects the phone order endpoints; calls are refused without it |
+| `SIGNUP_KEY` | invite key needed to create a shop |
+| `ADMIN_KEY` | turns on the admin API |
+| `TOKEN_SECRET` | signs login tokens (generated into the data folder if unset) |
 
-### Local order parser (optional)
+### Settings
+| Variable | Purpose (default) |
+|---|---|
+| `PORT` | web port (`3000`; fixed in Docker) |
+| `TZ` | time zone for pickup times (`Asia/Kolkata`) |
+| `DATA_DIR` | where data is saved (`./data`; set by Docker) |
+| `TENANCY` | `multi` for many shops (one shop) |
+| `SHOP` | shop type in one-shop mode: `canteen`, `tiffin`, `restaurant` or `kirana` |
+| `PARSER` | order parser: `groq`, `llama`, `ollama`, `sarvam` or `rules` (chosen from the keys and addresses set) |
+| `COPILOT_LLM` | model for owner questions (chosen the same way) |
+| `GROQ_MODEL`, `GROQ_URL` | Groq model (`openai/gpt-oss-20b`) and API address |
+| `LLAMA_URL` | address of a llama.cpp model server |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | address and model for Ollama |
+| `LLM_CONCURRENCY`, `LLM_QUEUE`, `LLM_TIMEOUT_MS` | model requests at once, queue size and timeout |
+| `LIMIT_STT_DAY`, `LIMIT_TTS_CHARS_DAY`, `LIMIT_LLM_DAY` | daily limits per shop |
+| `KITCHEN_LANG` | default kitchen language (`en-IN`) |
+| `TTS_SPEAKER` | Sarvam voice for replies |
+| `PAYMENT_MODE` | `mock` (default) or `paytm` |
+| `PAYTM_HOST`, `PAYTM_POS_ID` | Paytm server and counter ID |
+| `PAY_TTL_MIN` | minutes before an unpaid phone order is cancelled (`15`) |
+| `VOICE_PORT`, `VOICE_SHOPS` | separate port for phone endpoints; shop codes allowed to take calls |
+| `PHONE_AGENT_NUMBER`, `PUBLIC_URL` | number owners forward calls to; public app address |
+| `PHONE_LEAD_MIN` | minutes before pickup that cooking starts (`30`) |
+| `PHONE_PAY` | `link` to text callers a payment link |
+| `SMS_PROVIDER` | `mock` (default, only logs) or `exotel` |
+| `EXOTEL_SENDER`, `EXOTEL_HOST`, `EXOTEL_DLT_ENTITY_ID`, `EXOTEL_DLT_TEMPLATE_ID`, `SMS_PAY_TEMPLATE` | Exotel sender and Indian SMS registration details |
+| `SIGNUPS_PER_HOUR` | new shops allowed per address (`10`) |
+| `TENANT_IDLE_MS` | unload an unused shop from memory after this long (`900000`) |
+| `TRUST_PROXY` | set to `1` behind a reverse proxy |
+
+## Live app
+
+**https://shop.golla.in/** runs in multi-shop mode. You need a shop code to join, and creating a new shop needs an invite key.
+To try everything without either, [run it with Docker](#run-it).
+
+The [Android APK](../../releases/latest) connects to the same server. Install it (allow "install unknown apps"), then join
+with a shop code. Counter and Kitchen need only the code; Owner also needs the PIN.
+
+## How it works
+
+```
+ Counter phone      Kitchen phone      Owner phone            Caller (any phone)
+  speak, QR, code    spoken tasks       ask and listen          calls the shop
+        \                 |                 /                        |
+         \                |                /                 Sarvam voice agent
+          ────── Node.js server (live updates, JSON files) ──────  menu · check · book
+                 |                  |                  |
+          Sarvam speech        Order parser       Payment adapter
+        speech ↔ text       model, or rules      demo mode / Paytm
+```
+
+1. The microphone audio goes to the server, which turns it into English text and detects the language.
+2. The parser maps the text to items on **this shop's menu** with quantities and notes.
+3. The server prices the cart, takes payment and sends tasks to the kitchen.
+4. The reply is spoken back in the speaker's language.
+
+## Services it depends on
+
+| Service | Used for | If it is missing or fails |
+|---|---|---|
+| **Sarvam AI** speech-to-text (Saaras) | understanding speech | type or tap the order |
+| **Sarvam AI** text-to-speech (Bulbul) | spoken replies | the browser's own voice is used |
+| **Groq** or a self-hosted **Sarvam 30B** model | understanding free-form orders and open questions | built-in rules handle common orders and questions |
+| **Sarvam voice agent** | phone calls | the counter, kitchen and owner screens keep working |
+| **Paytm** UPI | payment QR and status | demo mode simulates payment; the Paytm adapter is untested without merchant credentials |
+
+## Shop types
+
+| Type | Who prepares | When the customer pays | Flow |
+|---|---|---|---|
+| `canteen` | cooks | when ordering | speak → pay → cook → announce |
+| `tiffin` | cooks | when ordering; phone orders at pickup | counter: speak → pay → cook · phone: book → cook → pay |
+| `restaurant` | cooks, with table numbers | after the meal | speak → cook → serve → bill |
+| `kirana` | picker | after packing | speak → pick and pack → UPI or cash |
+
+Each type is a file in `profiles/` with its items, units, spoken names and payment rules.
+
+## Develop
+
+### Without Docker
+```bash
+npm install
+cp .env.example .env          # optional
+npm start                     # one shop, http://localhost:3000
+TENANCY=multi npm start       # many shops
+```
+In multi-shop mode, create a shop from the app. If you set `SIGNUP_KEY`, create shops with
+`POST /api/shops` and `{"name","profile","pin","key"}`.
+
+### Demo data
+```bash
+npm run demo          # canteen with two weeks of sample orders
+npm run demo:kirana   # the same for a kirana store
+```
+Each run writes fresh orders, dated up to today, into `demo-data/` or `demo-kirana/`, then starts the server. Your real
+`data/` folder is not touched.
+
+### Data storage
+There is no database. Orders and shops are saved as JSON files in `data/` (in Docker, the `shopdata` volume), written
+through `src/store.js` so a database can replace it later. See [docs/SCALING.md](docs/SCALING.md).
+
+### Phone orders
+The owner forwards missed calls to the voice agent's number. The agent uses three tools on this server (`get_menu`,
+`check_order`, `book_order`). Setup, prompt, forwarding codes and costs are in
+**[docs/SARVAM_PHONE_AGENT.md](docs/SARVAM_PHONE_AGENT.md)**.
+
+### Self-hosted model (optional)
 ```bash
 huggingface-cli download sarvamai/sarvam-30b-gguf --local-dir sarvam-30b-gguf     # Q4_K_M, ~19.6 GB
 llama-server -m sarvam-30b-gguf/sarvam-30b-Q4_K_M.gguf-00001-of-00006.gguf --alias sarvam-30b -ngl 99 -c 8192 --jinja --host <ip> --port 18080 --api-key <secret>
 ```
-Set `LLAMA_URL` / `LLAMA_KEY`. If the host is unreachable, phone tool calls wait for the timeout before falling back to the rules parser; use `PARSER=rules` to skip it.
+Set `LLAMA_URL` and `LLAMA_KEY`. If that machine is unreachable, set `PARSER=rules` to skip the wait.
 
-## Build the Android app
-Kotlin, Jetpack Compose, Material 3, Navigation 3. Needs JDK 21 and the Android SDK (platform 37).
+### Android app
+Kotlin and Jetpack Compose. Needs JDK 21 and the Android SDK (platform 37).
 ```bash
 cd android
 echo "sdk.dir=$HOME/Android/Sdk" > local.properties
-./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleDebug -PserverUrl=https://your.host    # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Tests
+### Tests
 ```bash
-npm test   # 10 offline suites: order flow, kitchen scheduler, tenancy, phone tools, pay-at-pickup, pickup codes, scheduling
+npm test      # 10 offline test files: order flow, kitchen, many shops, phone orders, payment and pickup codes
 ```
 
-## Layout
-| Path | What |
+### Project layout
+| Path | Contents |
 |---|---|
-| `server.js`, `src/` | backend, no framework: orders, kitchen scheduler, parser, Sarvam / payment / SMS adapters, phone tools |
-| `public/` | web versions of Counter, Kitchen and Owner |
+| `server.js`, `src/` | server: orders, kitchen scheduling, parser, speech, payment and SMS adapters, phone tools |
+| `public/` | web app: Counter, Kitchen and Owner |
 | `android/` | native Android app |
-| `profiles/` | shop types (catalog, units, aliases, payment rules) |
-| `docs/` | phone agent setup, scaling notes, pitch, Android design |
-| `test/`, `scripts/`, `voice-lab/` | tests, load test and fake-telephony tools, speech accuracy script |
+| `profiles/` | shop types |
+| `docs/` | phone agent setup, scaling notes, pitch |
+| `test/`, `scripts/`, `voice-lab/` | tests, demo data and load test, speech accuracy script |
 
-## Status
-**Works:** voice ordering, kitchen scheduling, pickup codes, multi-shop, phone assistant with scheduled cooking, owner briefing, Android app.
-**Demo mode:** payments are simulated (the Paytm adapter is written, but untested without merchant credentials).
-**Not done:** real SMS (needs a DLT-registered sender), WhatsApp ordering, spoken reviews, daily summary in Hindi/Telugu, the same dish batched across orders.
+## Prototype status
+**Working:** voice ordering with a speech key, kitchen scheduling, pickup codes, many shops, phone orders, owner briefing, Android app.
+
+**Simulated:** payments.
+
+**Not yet:** real SMS, WhatsApp ordering, spoken reviews, the same dish batched across orders.
