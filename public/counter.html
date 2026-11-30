@@ -6,7 +6,6 @@
   <div id="banners"></div>
   <div class="hscroll hide" id="ready"></div>
   <main class="scroll stack" id="cart"></main>
-  <div class="hscroll" id="quick"></div>
   <form class="inputbar hide" id="textRow" style="padding:4px 16px 12px"><input id="txt" placeholder="Type the order" autocomplete="off"><button class="iconbtn" aria-label="Send" id="send"></button></form>
   <div class="total">
     <div class="grow"><div class="small" id="count">No items yet</div><div class="display" id="total">₹0</div></div>
@@ -22,8 +21,9 @@
 </div>
 <script type="module">
 import { say, post, get, setServer, base, events, speakText } from "/common.js";
-import { $, esc, icon, status, empty, banners, sheet, askText, micButton, topBar } from "/ui.js";
+import { $, esc, icon, status, banners, sheet, askText, micButton, topBar } from "/ui.js";
 import { fmtQty, unitPrice } from "/units.js";
+import { art } from "/art.js";
 setServer(false);
 let cfg = { menu: { shop: "Chitragupta", items: [] }, mock: true, profile: { payWhen: "before", words: {} } };
 let cart = [], lines = [], lang = "en-IN", heard = "", reply = "", readyOrders = [], modal = null, watch = null, checkingOut = false;
@@ -36,9 +36,23 @@ async function loadCfg() {
   try { const c = await get("/api/config"); if (c.error) throw new Error(c.error); cfg = c; }
   catch { return msg.show(`Can't reach the shop at ${base() || location.origin}. Use the switcher (top right) to change the server.`); }
   setShop(cfg.menu.shop);
-  $("quick").innerHTML = cfg.menu.items.filter((i) => !i.soldOut).map((i) => `<button class="chip" data-add="${esc(i.id)}">${icon("plus")}${esc(i.name)} ${esc(unitPrice(i))}${i.stock != null && i.stock <= 3 * (i.step || 1) ? ` · only ${esc(fmtQty(i.stock, i.unit))} left` : ""}</button>`).join("");
   $("table").classList.toggle("hide", !cfg.profile.table); $("payAfter").classList.toggle("hide", !after());
   recalc(); loadReady();
+}
+
+// ---- the menu: picture cards that add on tap, with the quantity already in the cart
+function menuCards() {
+  const cards = cfg.menu.items.map((i) => {
+    const qty = cart.find((c) => c.id === i.id)?.qty, low = i.stock != null && i.stock <= 3 * (i.step || 1);
+    const tag = i.soldOut ? "Sold out" : low ? `Only ${fmtQty(i.stock, i.unit)} left` : "";
+    return `<button class="dish ${qty ? "picked" : ""}" data-add="${esc(i.id)}" ${i.soldOut ? "disabled" : ""}>${art(i)}${tag ? `<span class="tag">${esc(tag)}</span>` : ""}<span class="name">${esc(i.name)}</span><span class="price">${esc(unitPrice(i))}<span class="add">${qty ? esc(fmtQty(qty, i.unit)) : icon("plus")}</span></span></button>`;
+  }).join("");
+  return cards ? `<h2 class="menuhead title">Menu</h2><div class="dishes">${cards}</div>` : "";
+}
+function hint() {
+  const first = cfg.menu.items[0]; if (!first) return "";
+  const example = ["kg", "litre"].includes(first.unit) ? `one ${first.unit === "kg" ? "kilo" : "litre"} ${first.name}` : `two ${first.name}`;
+  return `<div class="hint"><div class="label">Tap the mic and say “${esc(example)}”</div><div class="small">English, Hindi, Telugu or a mix. Or tap a picture below.</div></div>`;
 }
 
 // ---- cart: prices always come from the menu the server sent
@@ -52,7 +66,7 @@ function render() {
       <div class="grow"><div class="label">${esc(l.name)}</div><button class="linebtn" data-act="note" data-id="${esc(l.id)}">${esc(unitPrice(item(l.id)))} · ${l.note ? esc(l.note) : "Add note"}</button></div>
       <div class="stepper"><button class="iconbtn" data-act="dec" data-id="${esc(l.id)}" aria-label="Less">${icon("minus")}</button><b>${esc(fmtQty(l.qty, l.unit))}</b><button class="iconbtn" data-act="inc" data-id="${esc(l.id)}" aria-label="More">${icon("plus")}</button></div>
       <div class="amount">₹${l.amount}</div><button class="iconbtn" data-act="del" data-id="${esc(l.id)}" aria-label="Remove ${esc(l.name)}">${icon("close")}</button></div>`).join("")
-    || `<div style="margin:auto 0">${empty("Tap the mic and say the order", "In English, Hindi, Telugu or a mix. Or tap an item below.", "mic")}</div>`);
+    || (reply ? "" : hint())) + menuCards();
   const total = lines.reduce((s, l) => s + l.amount, 0);
   $("count").textContent = lines.length ? `${lines.length} item${lines.length > 1 ? "s" : ""}` : "No items yet";
   $("total").textContent = "₹" + total;
@@ -65,15 +79,21 @@ function change(id, delta) {
   reply = ""; recalc();
 }
 function reset() { cart = []; heard = reply = ""; $("table").value = ""; recalc(); }
-$("quick").onclick = (e) => { const id = e.target.closest("[data-add]")?.dataset.add; if (id) change(id, item(id).step || 1); };
+// add from a menu card, keeping that card in place while the cart grows above it
+function addDish(id) {
+  const card = () => $("cart").querySelector(`[data-add="${CSS.escape(id)}"]`), before = card().getBoundingClientRect().top;
+  change(id, item(id).step || 1);
+  $("cart").scrollTop += card().getBoundingClientRect().top - before;
+}
 $("cart").onclick = async (e) => {
+  const dish = e.target.closest("[data-add]"); if (dish) return addDish(dish.dataset.add);
   const b = e.target.closest("[data-act]"); if (!b) return; const { act, id } = b.dataset, step = item(id)?.step || 1;
   if (act === "inc") change(id, step); else if (act === "dec") change(id, -step); else if (act === "del") { cart = cart.filter((c) => c.id !== id); recalc(); }
   else { const c = cart.find((x) => x.id === id), n = await askText("Note for " + item(id).name, "Quality, brand, size…", c.note || "", 'maxlength="60"'); if (n !== null) { c.note = n.trim() || undefined; recalc(); } }
 };
 $("clear").onclick = reset;
 $("checkout").onclick = () => checkout();
-$("keyboard").onclick = () => { if (!$("textRow").classList.toggle("hide")) $("txt").focus(); $("quick").classList.toggle("hide", !$("textRow").classList.contains("hide")); };
+$("keyboard").onclick = () => { if (!$("textRow").classList.toggle("hide")) $("txt").focus(); };
 
 // ---- voice / text turns
 async function turn(payload) {
@@ -82,7 +102,7 @@ async function turn(payload) {
   if (r.error) return msg.show(r.error);
   heard = r.heard || ""; reply = r.reply || ""; lang = r.lang || lang; cart = r.action === "clear" ? [] : r.cart || cart;
   if (r.limited) msg.show(r.reply);
-  recalc(); say(r.audio, r.reply, lang);
+  recalc(); $("cart").scrollTop = 0; say(r.audio, r.reply, lang);
   if (r.action === "checkout" && lines.length) await checkout();
 }
 micButton($("mic"), (audio) => turn({ audio }), msg.show);
