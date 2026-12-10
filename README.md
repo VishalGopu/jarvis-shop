@@ -84,7 +84,7 @@ That file has the common ones; add any other from the tables below.
 | `SARVAM_API_KEY` | [Sarvam AI](https://dashboard.sarvam.ai) | spoken input and Sarvam voices |
 | `GROQ_API_KEY` | Groq | hosted model for orders and owner questions; used first when set |
 | `LLAMA_KEY` | your own model server | needed only if that server asks for a key |
-| `PAYTM_MID`, `PAYTM_MERCHANT_KEY` | Paytm | real payments, with `PAYMENT_MODE=paytm` |
+| `EMAIL_IMAP_USER`, `EMAIL_IMAP_PASS` | your mailbox | real payments, with `PAYMENT_MODE=email` (Gmail needs an app password) |
 | `EXOTEL_SID`, `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN` | Exotel | text messages, with `SMS_PROVIDER=exotel` |
 
 ### Secrets you choose
@@ -113,8 +113,10 @@ That file has the common ones; add any other from the tables below.
 | `LIMIT_STT_DAY`, `LIMIT_TTS_CHARS_DAY`, `LIMIT_LLM_DAY` | daily limits per shop |
 | `KITCHEN_LANG` | default kitchen language (`en-IN`) |
 | `TTS_SPEAKER` | Sarvam voice for replies |
-| `PAYMENT_MODE` | `mock` (default) or `paytm` |
-| `PAYTM_HOST`, `PAYTM_POS_ID` | Paytm server and counter ID |
+| `PAYMENT_MODE` | `mock` (default, simulated) or `email` (real UPI, confirmed by the bank's credit e-mail) |
+| `UPI_ID` | the UPI ID that receives the money, in `email` mode |
+| `BANK_ALERT_DOMAIN`, `EMAIL_REQUIRE_AUTH` | only mails from this domain count (`sbi.co.in`); mails must pass DKIM/SPF (`1`) |
+| `EMAIL_IMAP_HOST`, `EMAIL_POLL_SEC`, `EMAIL_FOLDER` | mail server (`imap.gmail.com`), seconds between checks (`5`), folder (`INBOX`) |
 | `PAY_TTL_MIN` | minutes before an unpaid phone order is cancelled (`15`) |
 | `VOICE_PORT`, `VOICE_SHOPS` | separate port for phone endpoints; shop codes allowed to take calls |
 | `PHONE_AGENT_NUMBER`, `PUBLIC_URL` | number owners forward calls to; public app address |
@@ -144,7 +146,7 @@ with a shop code. Counter and Kitchen need only the code; Owner also needs the P
           ────── Node.js server (live updates, JSON files) ──────  menu · check · book
                  |                  |                  |
           Sarvam speech        Order parser       Payment adapter
-        speech ↔ text       model, or rules      demo mode / Paytm
+        speech ↔ text       model, or rules      demo mode / UPI + bank mail
 ```
 
 1. The microphone audio goes to the server, which turns it into English text and detects the language.
@@ -160,7 +162,7 @@ with a shop code. Counter and Kitchen need only the code; Owner also needs the P
 | **Sarvam AI** text-to-speech (Bulbul) | spoken replies | the browser's own voice is used |
 | **Groq** or a self-hosted **Sarvam 30B** model | understanding free-form orders and open questions | built-in rules handle common orders and questions |
 | **Sarvam voice agent** | phone calls | the counter, kitchen and owner screens keep working |
-| **Paytm** UPI | payment QR and status | demo mode simulates payment; the Paytm adapter is untested without merchant credentials |
+| **Your bank's credit-alert e-mail** (read over IMAP) | knowing that a UPI payment arrived | demo mode simulates payment; `npm run check-mail` shows how your bank's mails are read |
 
 ## Shop types
 

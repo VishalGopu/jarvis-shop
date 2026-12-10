@@ -145,7 +145,7 @@ async function checkout() {
 // QR sheet for a new order (billing = false) or for the final bill of a ready order (billing = true)
 function payment(order, qr, billing = false) {
   const s = openModal(billing ? null : () => cancelOrder(order, qr, false));
-  s.set(`<div class="center-col">${head(billing ? `Final bill · order #${order.number}` : `Order #${order.number}`)}<div class="display">₹${order.total}</div><div class="qr"><img src="${esc(qr)}" alt="UPI QR code"></div>${status("Waiting for payment", "warning")}<p class="small muted">Scan with Paytm or any UPI app</p>
+  s.set(`<div class="center-col">${head(billing ? `Final bill · order #${order.number}` : `Order #${order.number}`)}<div class="display">₹${order.total}</div><div class="qr"><img src="${esc(qr)}" alt="UPI QR code"></div>${status("Waiting for payment", "warning")}<p class="small muted">Scan with any UPI app</p>
     ${cfg.mock ? '<button class="btn secondary block" data-sim>Simulate payment (demo)</button>' : ""}
     ${billing ? '<button class="btn tertiary block" data-back>Back</button>' : '<div class="row"><button class="btn secondary grow" data-edit>Edit order</button><button class="btn tertiary grow" data-cancel>Cancel order</button></div>'}</div>`);
   s.el.onclick = (e) => {

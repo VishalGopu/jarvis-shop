@@ -1,43 +1,30 @@
-// Payment adapter. "mock" works offline; "paytm" uses Dynamic QR (needs enterprise access + MID/key).
+// Payment adapter.
+//  mock  (default): works offline; the "Simulate payment" button marks an order paid.
+//  email          : real UPI to the shop's own UPI ID. The QR is a plain upi:// link for the exact amount, and the order is marked
+//                   paid when the bank's "credited Rs X" e-mail for that amount arrives (see bankmail.js). Never trust the client.
 import QRCode from "qrcode";
 // SVG, not PNG: ~50x cheaper to produce, so QR generation never dominates the server CPU when many shops check out at once
 const qrImage = async (text) => "data:image/svg+xml;base64," + Buffer.from(await QRCode.toString(text, { type: "svg", margin: 2, errorCorrectionLevel: "M" })).toString("base64");
 import { menu } from "./orders.js";
+import { reserve, claim } from "./bankmail.js";
 const mode = () => (process.env.PAYMENT_MODE || "mock");
+const keyOf = (order) => `${order.shop}:${order.id}`;
+const upiLink = (vpa, rupees, order) => `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(menu.shop)}&am=${rupees}&cu=INR&tn=${encodeURIComponent(order.id)}`;
 
 export async function createQr(order) {
-  if (mode() === "paytm") {
-    const { default: PaytmChecksum } = await import("paytmchecksum");
-    const body = {
-      mid: process.env.PAYTM_MID, orderId: order.id, amount: order.total.toFixed(2),
-      businessType: "UPI_QR_CODE", posId: process.env.PAYTM_POS_ID || "S1_1",
-    };
-    const signature = await PaytmChecksum.generateSignature(JSON.stringify(body), process.env.PAYTM_MERCHANT_KEY);
-    const r = await fetch(`${process.env.PAYTM_HOST}/paymentservices/qr/create`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ head: { clientId: "C11", version: "v1", signature }, body }),
-    });
-    const j = await r.json();
-    const qrData = j?.body?.qrData;
-    if (!qrData) throw new Error("Paytm QR create failed: " + JSON.stringify(j?.body?.resultInfo || j));
-    return qrImage(qrData);
+  if (mode() === "email") {
+    const vpa = process.env.UPI_ID; if (!vpa) throw new Error("UPI_ID is not set");
+    const paise = reserve(keyOf(order), order.total);
+    order.payPaise = paise; order.qrAt = Date.now();                    // the amount to match and when to start listening for it
+    return qrImage(upiLink(vpa, (paise / 100).toFixed(2), order));
   }
-  return qrImage(`upi://pay?pa=demo@paytm&pn=${encodeURIComponent(menu.shop)}&am=${order.total.toFixed(2)}&cu=INR&tn=${order.id}`);
+  return qrImage(upiLink("demo@upi", order.total.toFixed(2), order));
 }
 
-// Returns true only when the provider confirms a terminal SUCCESS. Never trust the client.
+// Returns true only when the money has really arrived. Never trust the client.
 export async function verifyPaid(order) {
-  if (mode() === "paytm") {
-    const { default: PaytmChecksum } = await import("paytmchecksum");
-    const body = { mid: process.env.PAYTM_MID, orderId: order.id };
-    const signature = await PaytmChecksum.generateSignature(JSON.stringify(body), process.env.PAYTM_MERCHANT_KEY);
-    const r = await fetch(`${process.env.PAYTM_HOST}/v3/order/status`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ head: { signature }, body }),
-    });
-    const j = await r.json();
-    return j?.body?.resultInfo?.resultStatus === "TXN_SUCCESS";
-  }
+  if (mode() === "email") return !!order.payPaise && claim(keyOf(order), order.payPaise, order.qrAt || order.createdAt);
   return order.mockPaid === true;
 }
-export const isMock = () => mode() !== "paytm";
+export const isMock = () => mode() !== "email";
+export const isEmail = () => mode() === "email";

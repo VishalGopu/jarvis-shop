@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { stt, tts, sarvamEnabled } from "./src/sarvam.js";
 import { wavDuration } from "./src/audio.js";
-import { createQr, verifyPaid, isMock } from "./src/pay.js";
+import { createQr, verifyPaid, isMock, isEmail } from "./src/pay.js";
+import { startMailWatcher } from "./src/bankmail.js";
 import { runIn, isMulti, cur } from "./src/tenant.js";
 import { loadState, saveState } from "./src/store.js";
 import { sampleState } from "./src/demo.js";
@@ -222,7 +223,7 @@ async function serveStatic(res, pathname) {
 const clientIp = (req) => (process.env.TRUST_PROXY ? String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() : "") || req.socket.remoteAddress || "?";
 const summary = (id) => { const t = tenants.get(id), st = t || loadState(id) || {}, d0 = new Date().setHours(0, 0, 0, 0), list = (t ? t.orders : st.orders) || [], today = list.filter((o) => (o.paidAt || o.createdAt) >= d0 && o.status !== "cancelled");
   return { ordersToday: today.length, revenueToday: today.filter((o) => o.paidAt).reduce((s, o) => s + o.total, 0), ordersTotal: list.length, usage: (t ? t.usage : st.usage) || {}, loaded: !!t }; };
-// ---- pay link (opened from the SMS): no login, the signed token names the shop and the order. PAYMENT_MODE=mock shows a simulated Paytm checkout.
+// ---- pay link (opened from the SMS): no login, the signed token names the shop and the order. PAYMENT_MODE=mock shows a simulated checkout; email shows the UPI QR and waits for the bank's credit mail.
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const payPage = (res, code, inner) => { res.writeHead(code, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pay for your order</title><style>
@@ -241,18 +242,18 @@ async function payRoute(req, res, p) {
     if (m[2]) {                                                                            // POST /pay/<token>/confirm
       if (req.method !== "POST") return json(res, 405, { error: "use POST" });
       if (o.status !== "awaiting_payment") return json(res, 200, { ok: o.status !== "cancelled", status: o.status, number: o.number });
-      if (!isMock()) return json(res, 501, { ok: false, error: "Paytm checkout is not wired for links yet" });
-      o.mockPaid = true;
-      if (!(await verifyPaid(o))) return json(res, 402, { ok: false, error: "payment not confirmed" });
+      if (isMock()) o.mockPaid = true;                                                     // demo checkout: the button is the payment
+      if (!(await verifyPaid(o))) return json(res, 402, { ok: false, error: isMock() ? "payment not confirmed" : "Payment not received yet. It can take a minute after you pay." });
       markPaid(o); if (o.source === "phone" && o.pickupAt) holdForPickup(o, o.pickupAt);
       await voiceHooks.onOrder(t, o);                                                      // tells the kitchen now, or schedules it if pickup is later
       return json(res, 200, { ok: true, status: o.status, number: o.number, pin: o.pin });
     }
     if (o.status === "cancelled") return payPage(res, 410, "<h1>Link expired</h1><p class='mut'>This order was not paid in time and was cancelled. Please call the shop again.</p>");
     if (o.status !== "awaiting_payment") return payPage(res, 200, done);
+    const live = !isMock(), qr = live ? await createQr(o) : "";                              // email mode: the UPI QR for this order, paid when the bank's credit mail arrives
     return payPage(res, 200, `<h1>${esc(menu.shop)}</h1><p class="mut">Order #${o.number}${when ? ` · pickup ${esc(when)}` : ""}</p>${items}<div class="tot">₹${o.total}</div>
-<button id="pay">Pay ₹${o.total} with Paytm</button><p class="mut" id="msg"></p><div class="demo">Demo checkout: this simulates Paytm. No money is charged.</div>
-<script>document.getElementById("pay").onclick=async function(){this.disabled=true;document.getElementById("msg").textContent="Processing…";try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok){document.querySelector(".card").innerHTML=${JSON.stringify(done)}}else{document.getElementById("msg").textContent=j.error||"Payment failed";this.disabled=false}}catch(e){document.getElementById("msg").textContent="Network problem, try again";this.disabled=false}}</script>`);
+${live ? `<img src="${qr}" alt="UPI QR" style="width:100%;border-radius:12px;background:#fff"><p class="mut" id="msg">Scan with any UPI app. This page updates when your payment arrives.</p>` : `<button id="pay">Pay ₹${o.total}</button><p class="mut" id="msg"></p><div class="demo">Demo checkout: this simulates a payment. No money is charged.</div>`}
+<script>const pb=document.getElementById("pay");if(pb)pb.onclick=async function(){this.disabled=true;document.getElementById("msg").textContent="Processing…";try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok){document.querySelector(".card").innerHTML=${JSON.stringify(done)}}else{document.getElementById("msg").textContent=j.error||"Payment failed";this.disabled=false}}catch(e){document.getElementById("msg").textContent="Network problem, try again";this.disabled=false}};</script>${live ? `<script>setInterval(async()=>{try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok)document.querySelector(".card").innerHTML=${JSON.stringify(done)}}catch(e){}},4000)</script>` : ""}`);
   });
 }
 async function gateway(req, res) {
@@ -303,6 +304,7 @@ async function gateway(req, res) {
 if (demoOn()) { const shop = await ensureDemoShop(); if (shop) saveState(shop.id, sampleState(shop.profile)); console.log(`Test shop ready: code ${DEMO.code}, owner PIN ${DEMO.pin}`); }
 const server = http.createServer(gateway);
 server.listen(process.env.PORT || 3000, "0.0.0.0", () => console.log(`Chitragupta for Shops on :${process.env.PORT || 3000}  mode=${isMulti() ? "multi-shop" : "single-shop"}  sarvam=${sarvamEnabled()}  parser=${parserName()}`));
+if (isEmail()) startMailWatcher((m) => console.log(`[bank mail] ${m}`));   // real payments: watch the mailbox for the bank's credit alerts
 // Phone orders: a telephony provider streams each call to /voice?shop=<code>&key=<VOICE_KEY> (see src/voice.js)
 // VOICE_PORT puts the call endpoint on its own port, so a public tunnel can expose just that and not the whole shop API
 const voiceServer = process.env.VOICE_PORT ? http.createServer((q, r) => (q.url.startsWith("/phone/") ? handlePhoneTool(q, r, voiceHooks) : (r.writeHead(404), r.end()))).listen(process.env.VOICE_PORT, "0.0.0.0") : server;
