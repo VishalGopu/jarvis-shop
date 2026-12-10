@@ -3,6 +3,9 @@ WORKDIR /app
 # pickup times ("at six thirty") are read in the server's timezone; .env can override it
 ENV NODE_ENV=production TZ=Asia/Kolkata
 
+# ffmpeg converts WhatsApp voice notes for speech-to-text
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
