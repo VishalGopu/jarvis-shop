@@ -39,3 +39,20 @@ there changes in either direction. DNS changes take effect within a minute or so
 
 Deploy from git (not rsync): build with the Dockerfile (`docker compose up -d --build` in the repo root, port 3100) and mount the
 same `data/`. Then `rollback`.
+
+## Updating Arena 21 from git (how it runs now)
+
+`/home/dead/chitragupta` on Arena 21 is a git checkout of `main` on github.com/DeadIndian/jarvis-shop. Its `data/`, `.env` and
+`node_modules/` are not in git and stay put. To ship a change: push to `main`, then
+
+```
+ssh dead@arena21 'cd /home/dead/chitragupta && git pull --ff-only && npm ci --omit=dev && (cd web && npm ci && npm run build) \
+  && kill -TERM $(systemctl show chitragupta -p MainPID --value)'
+```
+
+systemd restarts the service by itself (no sudo needed); the `kill` flushes shop data first. `web/dist/` is built on Arena 21
+and is not in git. Take a tarball into `/home/dead/chitragupta-backups/` before a risky change. If `git pull` complains, someone
+edited a tracked file on the server: look at `git diff` before anything else.
+
+shop.golla.in has pointed at Arena 21 since 2026-12-11 (the laptop tunnel `shop-laptop` is stopped and the laptop app is down).
+Never run both: orders would split between two data folders.
