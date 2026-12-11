@@ -16,6 +16,11 @@ A small shop is often run by one busy owner with paper slips and memory. In the 
 so items get missed. Payments are not linked to orders. Calls go unanswered while hands are full. At night, nobody can say
 what sold or what to prepare tomorrow. Billing apps ask for typing and tapping through menus, often in English.
 
+## Order on WhatsApp
+
+Customers can order by text, voice note or tap, and choose **voice** or **text** replies. It runs on the Twilio WhatsApp
+sandbox. Flow, setup and limits are in **[docs/WHATSAPP.md](docs/WHATSAPP.md)**.
+
 ## What you do by speaking
 
 | Task | Today | With Chitragupta |
@@ -228,7 +233,7 @@ npm test      # 10 offline test files: order flow, kitchen, many shops, phone or
 | Path | Contents |
 |---|---|
 | `server.js`, `src/` | server: orders, kitchen scheduling, parser, speech, payment and SMS adapters, phone tools |
-| `public/` | web app: Counter, Kitchen and Owner |
+| `web/` | web app (React + TypeScript + Vite): Onboarding, Counter, Kitchen, Owner, Admin. `npm run dev:web` for the dev server, `npm run build:web` to build into `web/dist` (the Docker image does this itself) |
 | `android/` | native Android app |
 | `profiles/` | shop types |
 | `docs/` | phone agent setup, scaling notes, pitch |

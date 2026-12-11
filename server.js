@@ -1,5 +1,6 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { extname } from "node:path";
 import { stt, tts, sarvamEnabled } from "./src/sarvam.js";
 import { wavDuration } from "./src/audio.js";
@@ -10,8 +11,9 @@ import { loadState, saveState } from "./src/store.js";
 import { sampleState } from "./src/demo.js";
 import { verifyPayToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
 import { allowed, track, usageView } from "./src/usage.js";
+import { handleWhatsApp, notifyPaid, notifyReady } from "./src/whatsapp.js";
 import { startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setCatalog, findDish } from "./src/orders.js";
-import { lineText, unitPrice } from "./public/units.js";
+import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
 import { ask, llmProvider } from "./src/llm.js";
@@ -21,7 +23,7 @@ import { recentSms, smsProvider } from "./src/sms.js";
 import { say, replyLang } from "./src/phrases.js";
 import { attachVoice, handlePhoneTool } from "./src/voice.js";
 
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const types = { ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon", ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" };
 const json = (res, code, obj) => { res.writeHead(code, { "Content-Type": "application/json", ...CORS }); res.end(JSON.stringify(obj)); };
 const body = (req) => new Promise((ok, no) => { const c = []; let n = 0; req.on("data", (d) => { n += d.length; if (n > 8e6) { no(new Error("request too large")); req.destroy(); } else c.push(d); }); req.on("end", () => ok(Buffer.concat(c))); req.on("error", no); });
@@ -34,7 +36,7 @@ const emitTo = (t, type, data = {}) => { const m = `data: ${JSON.stringify({ typ
 const emit = (type, data = {}) => emitTo(cur(), type, data);
 setInterval(() => { for (const t of tenants.values()) for (const c of t.clients) c.write(": ping\n\n"); }, 20000).unref();
 // Counter speaker announces "order N is ready" in the customer's language whenever an order completes (from any path).
-const wire = (t) => { t.hooks.ready = (o) => emitTo(t, "ready", { number: o.number, lang: o.lang, text: t.menu.payWhen === "after" || o.payLater ? say(o.lang).readyPay(o.number) : say(o.lang).ready(o.number) }); };
+const wire = (t) => { t.hooks.ready = (o) => notifyReady(o) || emitTo(t, "ready", { number: o.number, lang: o.lang, text: t.menu.payWhen === "after" || o.payLater ? say(o.lang).readyPay(o.number) : say(o.lang).ready(o.number) }); };
 // Run the scheduler and speak each new task on that chef's own device (SSE event addressed by chefId).
 const taskText = (a) => { const t = a.whole ? say(a.lang).newOrder(a.number, a.items.map((i) => lineText(i, true)).join(", ")) : say(a.lang).task(lineText(a.items[0], true), a.number); return a.from ? say(a.lang).transfer(a.from, t) : t; };
 function dispatch() { const out = schedule(); for (const a of out) emit("task", { chefId: a.chefId, number: a.number, lang: a.lang, text: taskText(a) }); emit("update"); return out; }
@@ -212,11 +214,21 @@ async function app(req, res, url, role) {
   }
 }
 
+// The React app (web/) is built into web/dist: `npm run build:web`, or automatically by the Docker image.
+const WEB = new URL("./web/dist/", import.meta.url);
+const hasBuild = existsSync(new URL("index.html", WEB));
+if (!hasBuild) console.warn("web/dist is missing: run `npm run build:web` (or `npm run dev:web` for the dev server on :5173). The API still works.");
 async function serveStatic(res, pathname) {
-  const path = pathname === "/" ? "/index.html" : ["/counter", "/kitchen", "/owner", "/admin"].includes(pathname) ? pathname + ".html" : pathname;
-  if (path.includes("..")) return json(res, 400, {});
-  try { const buf = await readFile(new URL("./public" + path, import.meta.url)); res.writeHead(200, { "Content-Type": types[extname(path)] || "application/octet-stream", "Cache-Control": "no-cache" }); res.end(buf); }
-  catch (e) { if (e.code === "ENOENT") return json(res, 404, { error: "not found" }); throw e; }
+  if (pathname.includes("..")) return json(res, 400, {});
+  if (!hasBuild) return json(res, 404, { error: "web app not built: run npm run build:web" });
+  const send = (file, buf) => { res.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream", "Cache-Control": file.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache" }); res.end(buf); };
+  const path = pathname === "/" ? "/index.html" : pathname;
+  try { return send(path, await readFile(new URL("." + path, WEB))); }
+  catch (e) {
+    if (e.code !== "ENOENT" && e.code !== "EISDIR") throw e;
+    if (extname(pathname) === "" && !pathname.startsWith("/api/")) return send("/index.html", await readFile(new URL("index.html", WEB)));   // client-side routes: /counter, /kitchen, /owner, /admin
+    return json(res, 404, { error: "not found" });
+  }
 }
 
 // ---- gateway: static files, signup/join (multi-shop mode), then authenticate -> pick the shop -> run the app inside that shop's context
@@ -245,7 +257,7 @@ async function payRoute(req, res, p) {
       if (isMock()) o.mockPaid = true;                                                     // demo checkout: the button is the payment
       if (!(await verifyPaid(o))) return json(res, 402, { ok: false, error: isMock() ? "payment not confirmed" : "Payment not received yet. It can take a minute after you pay." });
       markPaid(o); if (o.source === "phone" && o.pickupAt) holdForPickup(o, o.pickupAt);
-      await voiceHooks.onOrder(t, o);                                                      // tells the kitchen now, or schedules it if pickup is later
+      await voiceHooks.onOrder(t, o); notifyPaid(o);                                                    // tells the kitchen now, or schedules it if pickup is later
       return json(res, 200, { ok: true, status: o.status, number: o.number, pin: o.pin });
     }
     if (o.status === "cancelled") return payPage(res, 410, "<h1>Link expired</h1><p class='mut'>This order was not paid in time and was cancelled. Please call the shop again.</p>");
@@ -264,6 +276,7 @@ async function gateway(req, res) {
     if (p === "/api/mode") return json(res, 200, { multi: isMulti(), types: Object.values(profiles).map((x) => ({ id: x.id, label: x.label })), demo: demoOn() ? { code: DEMO.code, pin: DEMO.pin } : null });
     if (p.startsWith("/phone/")) return await handlePhoneTool(req, res, voiceHooks);
     if (p.startsWith("/pay/")) return await payRoute(req, res, p);
+    if (p.startsWith("/wa/")) return await handleWhatsApp(req, res, { ...voiceHooks, tenantFor: shopTenant });   // not limited by the phone-order settings
     if (!p.startsWith("/api/")) return await serveStatic(res, p);
     let tenant, role = "owner";
     if (isMulti()) {
@@ -312,13 +325,17 @@ const voiceServer = process.env.VOICE_PORT ? http.createServer((q, r) => (q.url.
 const phoneShopOk = (code) => { const list = (process.env.VOICE_SHOPS || "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean); return !list.length || list.includes(String(code || "").toUpperCase()); };
 const phoneInfo = (code) => { const n = String(process.env.PHONE_AGENT_NUMBER || "").replace(/\D/g, ""); if (!n || !process.env.VOICE_KEY || (isMulti() && !phoneShopOk(code))) return null;
   return { number: n, on: `**61*${n}**15#`, busy: `**67*${n}#`, unreachable: `**62*${n}#`, off: "##61#" }; };
+const shopTenant = (code) => {
+  let t;
+  if (isMulti()) { const shop = shopByCode(code); if (!shop) return null; t = loadTenant(shop.id, { name: shop.name, profile: shop.profile, plan: shop.plan }); }
+  else t = loadTenant("default");
+  if (!t.hooks.ready) wire(t);
+  return t;
+};
 const voiceHooks = {
   tenantFor: async (code) => {
-    let t;
-    if (isMulti()) { if (!phoneShopOk(code)) return null; const shop = shopByCode(code); if (!shop) return null; t = loadTenant(shop.id, { name: shop.name, profile: shop.profile, plan: shop.plan }); }
-    else t = loadTenant("default");
-    if (!t.hooks.ready) wire(t);
-    return t;
+    code = process.env.PHONE_SHOP || code;      // send every phone order to this shop, whatever code the voice agent sends
+    return isMulti() && !phoneShopOk(code) ? null : shopTenant(code);
   },
   onOrder: (t, o) => runIn(t, () => {
     if (o.status === "scheduled") { emit("upcoming", { order: view(o), lang: KITCHEN_LANG, text: say(KITCHEN_LANG).phoneAhead(o.number, fmtClock(o.pickupAt), o.lines.map((l) => lineText(l, true)).join(", "), Math.round(phoneLeadMs() / 60e3)) }); emit("update"); return; }   // booked well ahead: tell the kitchen now, start it later

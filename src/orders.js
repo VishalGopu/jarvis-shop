@@ -142,7 +142,7 @@ const restock = (o) => o.lines.forEach((l) => { const m = byId[l.id]; if (m?.sto
 // cancel: always while unpaid; in pay-after shops also while the team is still working on it
 /** Phone orders that were never paid free their stock after ttl. Returns the cancelled orders. */
 export function expireUnpaidPhone(now = Date.now(), ttl = (Number(process.env.PAY_TTL_MIN) || 15) * 60e3) {
-  const gone = orders.filter((o) => o.source === "phone" && o.status === "awaiting_payment" && now - o.createdAt > ttl);
+  const gone = orders.filter((o) => ["phone", "whatsapp"].includes(o.source) && o.status === "awaiting_payment" && now - o.createdAt > ttl);
   gone.forEach((o) => { o.status = "cancelled"; restock(o); }); if (gone.length) persist(); return gone;
 }
 /** True when this order is paid at the counter at pickup: every order in pay-after shops, and phone orders in any shop. */

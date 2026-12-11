@@ -12,7 +12,7 @@ import { payToken } from "./tenants.js";
 import { sendSms } from "./sms.js";
 import { parse, applyToCart } from "./parser.js";
 import { say } from "./phrases.js";
-import { lineText, unitPrice } from "../public/units.js";
+import { lineText, unitPrice } from "./units.js";
 
 const MAX_CALL_MS = 5 * 60e3, IDLE_MS = 30e3, DEFAULT_PICKUP_MIN = 20, CHUNK = 3200;   // 3200 bytes = 200 ms of 8 kHz PCM16
 const safeEq = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
