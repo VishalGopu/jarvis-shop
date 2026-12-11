@@ -11,7 +11,6 @@ import { loadState, saveState } from "./src/store.js";
 import { sampleState } from "./src/demo.js";
 import { verifyPayToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
 import { allowed, track, usageView } from "./src/usage.js";
-import { handleWhatsApp, notifyPaid, notifyReady } from "./src/whatsapp.js";
 import { startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setCatalog, findDish } from "./src/orders.js";
 import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
