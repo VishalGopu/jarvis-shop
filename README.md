@@ -118,7 +118,8 @@ That file has the common ones; add any other from the tables below.
 | `LIMIT_STT_DAY`, `LIMIT_TTS_CHARS_DAY`, `LIMIT_LLM_DAY` | daily limits per shop |
 | `KITCHEN_LANG` | default kitchen language (`en-IN`) |
 | `TTS_SPEAKER` | Sarvam voice for replies |
-| `PAYMENT_MODE` | `mock` (default, simulated) or `email` (real UPI, confirmed by the bank's credit e-mail) |
+| `PAYMENT_MODE` | `mock` (default, simulated), `razorpay` (Razorpay; `rzp_test_` keys are Test Mode, no money moves) or `email` (real UPI, confirmed by the bank's credit e-mail) |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | your Razorpay keys, in `razorpay` mode. `PUBLIC_URL` must also be set: the counter QR opens the order's pay page there |
 | `UPI_ID` | the UPI ID that receives the money, in `email` mode |
 | `BANK_ALERT_DOMAIN`, `EMAIL_REQUIRE_AUTH` | only mails from this domain count (`sbi.co.in`); mails must pass DKIM/SPF (`1`) |
 | `EMAIL_IMAP_HOST`, `EMAIL_POLL_SEC`, `EMAIL_FOLDER` | mail server (`imap.gmail.com`), seconds between checks (`5`), folder (`INBOX`) |

@@ -12,7 +12,7 @@ import type { CartItem, Config, Dict, Line, MenuItem, Order } from "../lib/types
 
 type Modal =
   | { k: "sent"; order: Order; pin?: string }
-  | { k: "pay"; order: Order; qr: string; billing: boolean }
+  | { k: "pay"; order: Order; qr: string; billing: boolean; payUrl?: string }
   | { k: "handover"; order: Order };
 
 const ORDER_STATE: Record<string, [string, string, string?]> = { ready: ["Ready: collect at the counter", "success", "checkCircle"], delivered: ["Collected", "success", "checkCircle"], scheduled: ["Booked for later", "info"] };
@@ -90,7 +90,7 @@ function CounterBody() {
     setCheckingOut(true);
     try {
       const r = await post("/api/checkout", { cart: c, lang: l, table }); if (r.error) return show(r.error);
-      if (!r.payLater) return setModal({ k: "pay", order: r.order, qr: r.qr, billing: false });
+      if (!r.payLater) return setModal({ k: "pay", order: r.order, qr: r.qr, payUrl: r.payUrl, billing: false });
       reset(); setModal({ k: "sent", order: r.order, pin: r.pin });   // pay-after shop: the slip is already with the team
     } catch { show("Can't reach the shop."); }
     finally { setCheckingOut(false); }
@@ -148,8 +148,8 @@ function CounterBody() {
         </div>
       </aside>
       {modal?.k === "sent" && <SentSheet order={modal.order} pin={modal.pin} onClose={closeModal} />}
-      {modal?.k === "pay" && <PaymentSheet key={modal.order.id + modal.billing} {...modal} mock={cfg.mock} lang={lang} onClose={closeModal} onPaid={() => { if (!modal.billing) reset(); loadReady(); }} onCancel={(emptyCart) => { setModal(null); cancelOrder(modal.order, modal.qr, emptyCart); }} onDismiss={() => { setModal(null); if (!modal.billing) cancelOrder(modal.order, modal.qr, false); else loadReady(); }} />}
-      {modal?.k === "handover" && <Handover order={modal.order} after={after} onClose={closeModal} onBill={(order, qr) => setModal({ k: "pay", order, qr, billing: true })} onDone={(m) => { closeModal(); show(m, "success"); }} />}
+      {modal?.k === "pay" && <PaymentSheet key={modal.order.id + modal.billing} {...modal} mock={cfg.mock} payMode={cfg.payMode} lang={lang} onClose={closeModal} onPaid={() => { if (!modal.billing) reset(); loadReady(); }} onCancel={(emptyCart) => { setModal(null); cancelOrder(modal.order, modal.qr, emptyCart); }} onDismiss={() => { setModal(null); if (!modal.billing) cancelOrder(modal.order, modal.qr, false); else loadReady(); }} />}
+      {modal?.k === "handover" && <Handover order={modal.order} after={after} onClose={closeModal} onBill={(order, qr, payUrl) => setModal({ k: "pay", order, qr, payUrl, billing: true })} onDone={(m) => { closeModal(); show(m, "success"); }} />}
     </>
   );
 }
@@ -193,7 +193,7 @@ function SentSheet({ order, pin, onClose }: { order: Order; pin?: string; onClos
 }
 
 // QR sheet for a new order (billing = false) or for the final bill of a ready order (billing = true)
-function PaymentSheet({ order, qr, billing, mock, lang, onClose, onPaid, onCancel, onDismiss }: { order: Order; qr: string; billing: boolean; mock: boolean; lang: string; onClose: () => void; onPaid: () => void; onCancel: (emptyCart: boolean) => void; onDismiss: () => void }) {
+function PaymentSheet({ order, qr, payUrl, billing, mock, payMode, lang, onClose, onPaid, onCancel, onDismiss }: { order: Order; qr: string; payUrl?: string; billing: boolean; mock: boolean; payMode?: string; lang: string; onClose: () => void; onPaid: () => void; onCancel: (emptyCart: boolean) => void; onDismiss: () => void }) {
   const [paid, setPaid] = useState<{ order: Order; pin?: string } | null>(null);
   const paidOnce = useRef(false), cb = useRef({ onClose, onPaid }); cb.current = { onClose, onPaid };
   useEffect(() => {
@@ -223,7 +223,8 @@ function PaymentSheet({ order, qr, billing, mock, lang, onClose, onPaid, onCance
   return (
     <Sheet onDismiss={onDismiss}>
       <div className="center-col"><h2 className="title">{billing ? `Final bill · order #${order.number}` : `Order #${order.number}`}</h2><div className="display">₹{order.total}</div>
-        <div className="qr"><img src={qr} alt="UPI QR code" /></div><Status tone="warning">Waiting for payment</Status><p className="small muted">Scan with any UPI app</p>
+        <div className="qr"><img src={qr} alt="UPI QR code" /></div><Status tone="warning">Waiting for payment</Status><p className="small muted">{payUrl ? "Scan with the phone camera to open the payment page" : "Scan with any UPI app"}</p>
+        {payUrl && <a className="btn secondary block" href={payUrl} target="_blank" rel="noreferrer">Open the payment page here</a>}
         {mock && <button className="btn secondary block" onClick={() => post(`/api/order/${order.id}/mock-pay`, {})}>Simulate payment (demo)</button>}
         {billing ? <button className="btn tertiary block" onClick={onClose}>Back</button> : <div className="row"><button className="btn secondary grow" onClick={() => onCancel(false)}>Edit order</button><button className="btn tertiary grow" onClick={() => onCancel(true)}>Cancel order</button></div>}</div>
     </Sheet>
@@ -231,7 +232,7 @@ function PaymentSheet({ order, qr, billing, mock, lang, onClose, onPaid, onCance
 }
 
 // ready orders: bill (pay-after) and hand over
-function Handover({ order: o, after, onClose, onBill, onDone }: { order: Order; after: boolean; onClose: () => void; onBill: (o: Order, qr: string) => void; onDone: (m: string) => void }) {
+function Handover({ order: o, after, onClose, onBill, onDone }: { order: Order; after: boolean; onClose: () => void; onBill: (o: Order, qr: string, payUrl?: string) => void; onDone: (m: string) => void }) {
   const owes = (after || o.payLater) && !o.paidAt, oneTap = after || !!o.payLater;
   const [code, setCode] = useState(""), [noCode, setNoCode] = useState(false), [err, setErr] = useState("");
   const ok = noCode || code.length >= 3, pay = { pin: noCode ? undefined : code, override: noCode };
@@ -249,7 +250,7 @@ function Handover({ order: o, after, onClose, onBill, onDone }: { order: Order; 
         {err && <div className="banner error-tone" style={{ alignSelf: "stretch" }}><Icon name="error" /><span>{err}</span></div>}
         {owes ? (<>
           <div className="display">₹{o.total} to collect</div>{codeField}
-          <button className="btn block" disabled={!ok} onClick={() => run(async () => { const r = await post(`/api/order/${o.id}/bill`, pay); r.error ? setErr(r.error) : onBill(r.order, r.qr); })}>Show payment QR</button>
+          <button className="btn block" disabled={!ok} onClick={() => run(async () => { const r = await post(`/api/order/${o.id}/bill`, pay); r.error ? setErr(r.error) : onBill(r.order, r.qr, r.payUrl); })}>Show payment QR</button>
           <button className="btn secondary block" disabled={!ok} onClick={() => run(async () => { const r = await post(`/api/order/${o.id}/cash`, pay); r.error ? setErr(r.error) : onDone(`Cash received. Order #${o.number} handed over.`); })}>Cash received</button>
           <button className="btn tertiary block" onClick={() => setNoCode((n) => !n)}>{noCode ? "Ask for the code instead" : "Customer has no code"}</button>
         </>) : (<>

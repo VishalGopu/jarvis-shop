@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { extname } from "node:path";
 import { stt, tts, sarvamEnabled } from "./src/sarvam.js";
 import { wavDuration } from "./src/audio.js";
-import { createQr, verifyPaid, isMock, isEmail } from "./src/pay.js";
+import { createQr, verifyPaid, isMock, isEmail, isRazorpay, payMode, checkoutInfo, payUrl } from "./src/pay.js";
 import { startMailWatcher } from "./src/bankmail.js";
 import { runIn, isMulti, cur } from "./src/tenant.js";
 import { loadState, saveState } from "./src/store.js";
@@ -47,7 +47,7 @@ const view = (o) => ({ id: o.id, number: o.number, lines: o.lines, total: o.tota
 
 async function app(req, res, url, role) {
   try {
-    if (url.pathname === "/api/config") return json(res, 200, { menu: menuView(), profile: profileView(), sarvam: sarvamEnabled(), mock: isMock(), parser: parserName() });
+    if (url.pathname === "/api/config") return json(res, 200, { menu: menuView(), profile: profileView(), sarvam: sarvamEnabled(), mock: isMock(), payMode: payMode(), parser: parserName() });
 
     // One customer turn: audio(wav b64) | text -> updated cart + spoken reply
     if (req.method === "POST" && url.pathname === "/api/turn") {
@@ -77,7 +77,7 @@ async function app(req, res, url, role) {
       const { cart, lang, table } = JSON.parse((await body(req)).toString());
       let o; try { o = createOrder(cart, replyLang(lang), table); } catch (e) { return json(res, 409, { error: e.message }); }
       if (menu.payWhen === "after") { dispatch(); emit("order", { order: view(o), text: slipText(o) }); return json(res, 200, { order: view(o), qr: null, payLater: true, pin: o.pin }); }   // slip goes straight to the team; billed when packed
-      return json(res, 200, { order: view(o), qr: await createQr(o) });
+      { const qr = await createQr(o); return json(res, 200, { order: view(o), qr, payUrl: isRazorpay() ? payUrl(o) : undefined }); }
     }
 
     let m;
@@ -100,7 +100,7 @@ async function app(req, res, url, role) {
       if (!bb.override && !pinOk(o.number, bb.pin)) return json(res, 403, { error: "wrong pickup code" });          // the customer shows their code before paying and collecting
       if ((menu.payWhen !== "after" && !o.payLater) || o.status !== "ready" || o.paidAt) return json(res, 409, { error: "order is not waiting for payment" });
       if (m[2] === "cash") { settle(o, "cash"); emit("update"); return json(res, 200, { order: view(o) }); }
-      return json(res, 200, { order: view(o), qr: await createQr(o) });
+      { const qr = await createQr(o); return json(res, 200, { order: view(o), qr, payUrl: isRazorpay() ? payUrl(o) : undefined }); }
     }
     if (req.method === "POST" && url.pathname === "/api/line/unavailable") {
       const { number, lineId } = JSON.parse((await body(req)).toString()); const r = markUnavailable(number, lineId); if (r.error) return json(res, 409, r);
@@ -255,17 +255,25 @@ async function payRoute(req, res, p) {
       if (req.method !== "POST") return json(res, 405, { error: "use POST" });
       if (o.status !== "awaiting_payment") return json(res, 200, { ok: o.status !== "cancelled", status: o.status, number: o.number });
       if (isMock()) o.mockPaid = true;                                                     // demo checkout: the button is the payment
-      if (!(await verifyPaid(o))) return json(res, 402, { ok: false, error: isMock() ? "payment not confirmed" : "Payment not received yet. It can take a minute after you pay." });
+      let paidOk = false; try { paidOk = await verifyPaid(o); } catch (e) { console.log(`[pay] ${e.message}`); return json(res, 502, { ok: false, error: "Could not check the payment just now. Try again in a moment." }); }
+      if (!paidOk) return json(res, 402, { ok: false, error: isMock() ? "payment not confirmed" : "Payment not received yet. It can take a minute after you pay." });
       markPaid(o); if (o.source === "phone" && o.pickupAt) holdForPickup(o, o.pickupAt);
       await voiceHooks.onOrder(t, o); notifyPaid(o);                                                    // tells the kitchen now, or schedules it if pickup is later
       return json(res, 200, { ok: true, status: o.status, number: o.number, pin: o.pin });
     }
     if (o.status === "cancelled") return payPage(res, 410, "<h1>Link expired</h1><p class='mut'>This order was not paid in time and was cancelled. Please call the shop again.</p>");
     if (o.status !== "awaiting_payment") return payPage(res, 200, done);
-    const live = !isMock(), qr = live ? await createQr(o) : "";                              // email mode: the UPI QR for this order, paid when the bank's credit mail arrives
+    const email = isEmail(), card = isRazorpay(), qr = email ? await createQr(o) : "";       // email mode: the UPI QR for this order, paid when the bank's credit mail arrives
+    let info; if (card) { try { info = await checkoutInfo(o); } catch (e) { console.log(`[razorpay] ${e.message}`); return payPage(res, 502, "<h1>Payment is not available</h1><p class='mut'>The shop could not start the payment. Please try again in a minute.</p>"); } }
+    const confirmJs = `const msg=document.getElementById("msg"),done=${JSON.stringify(done)};async function confirmPay(btn){msg.textContent="Confirming…";try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok){document.querySelector(".card").innerHTML=done}else{msg.textContent=j.error||"Payment failed";if(btn)btn.disabled=false}}catch(e){msg.textContent="Network problem, try again";if(btn)btn.disabled=false}}`;
+    const action = email ? `<img src="${qr}" alt="UPI QR" style="width:100%;border-radius:12px;background:#fff"><p class="mut" id="msg">Scan with any UPI app. This page updates when your payment arrives.</p>`
+      : card ? `<button id="pay">Pay ₹${o.total}</button><p class="mut" id="msg"></p>${info.test ? `<div class="demo">Test mode: Razorpay simulates the payment. No money is charged.</div>` : ""}<script src="https://checkout.razorpay.com/v1/checkout.js"></script>`
+      : `<button id="pay">Pay ₹${o.total}</button><p class="mut" id="msg"></p><div class="demo">Demo checkout: this simulates a payment. No money is charged.</div>`;
+    const script = card ? `<script>${confirmJs}const pb=document.getElementById("pay");pb.onclick=function(){pb.disabled=true;msg.textContent="";const i=${JSON.stringify(info)};const rz=new Razorpay({key:i.key,order_id:i.order,amount:i.amount,currency:"INR",name:i.name,description:"Order #${o.number}",theme:{color:"#00baf2"},handler:function(){confirmPay(pb)},modal:{ondismiss:function(){pb.disabled=false}}});rz.on("payment.failed",function(e){msg.textContent=(e.error&&e.error.description)||"Payment failed";pb.disabled=false});rz.open()};</script>`
+      : `<script>${confirmJs}const pb=document.getElementById("pay");if(pb)pb.onclick=function(){this.disabled=true;msg.textContent="Processing…";confirmPay(this)};</script>${email ? `<script>setInterval(async()=>{try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok)document.querySelector(".card").innerHTML=${JSON.stringify(done)}}catch(e){}},4000)</script>` : ""}`;
     return payPage(res, 200, `<h1>${esc(menu.shop)}</h1><p class="mut">Order #${o.number}${when ? ` · pickup ${esc(when)}` : ""}</p>${items}<div class="tot">₹${o.total}</div>
-${live ? `<img src="${qr}" alt="UPI QR" style="width:100%;border-radius:12px;background:#fff"><p class="mut" id="msg">Scan with any UPI app. This page updates when your payment arrives.</p>` : `<button id="pay">Pay ₹${o.total}</button><p class="mut" id="msg"></p><div class="demo">Demo checkout: this simulates a payment. No money is charged.</div>`}
-<script>const pb=document.getElementById("pay");if(pb)pb.onclick=async function(){this.disabled=true;document.getElementById("msg").textContent="Processing…";try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok){document.querySelector(".card").innerHTML=${JSON.stringify(done)}}else{document.getElementById("msg").textContent=j.error||"Payment failed";this.disabled=false}}catch(e){document.getElementById("msg").textContent="Network problem, try again";this.disabled=false}};</script>${live ? `<script>setInterval(async()=>{try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok)document.querySelector(".card").innerHTML=${JSON.stringify(done)}}catch(e){}},4000)</script>` : ""}`);
+${action}
+${script}`);
   });
 }
 async function gateway(req, res) {
