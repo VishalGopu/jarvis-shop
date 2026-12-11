@@ -1,0 +1,22 @@
+# The laptop deployment: the same image as the Arena 21 server, on the same port (3100), with a snapshot of Arena 21's
+# data and settings from deploy/arena21/ (git-ignored; fetch it with ./deploy/laptop.sh pull).
+name: chitragupta-laptop
+services:
+  app:
+    build:
+      context: ..
+    image: chitragupta:laptop
+    container_name: chitragupta-laptop
+    env_file:
+      - arena21/env                 # Arena 21's .env: keys, shop codes, PUBLIC_URL
+    environment:
+      PORT: "3100"
+      DATA_DIR: /app/data
+      TENANCY: multi
+      DEMO_SHOP: "1"                # shows the test shop (ZQ8N3B / 123456) on the welcome screen
+    ports:
+      - "127.0.0.1:3100:3100"       # only the tunnel (and you) can reach it
+    volumes:
+      - ./arena21/data:/app/data:z  # :z lets SELinux (Fedora) allow the container to write here
+    init: true
+    restart: unless-stopped
