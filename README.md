@@ -16,11 +16,6 @@ A small shop is often run by one busy owner with paper slips and memory. In the 
 so items get missed. Payments are not linked to orders. Calls go unanswered while hands are full. At night, nobody can say
 what sold or what to prepare tomorrow. Billing apps ask for typing and tapping through menus, often in English.
 
-## Order on WhatsApp
-
-Customers can order by text, voice note or tap, and choose **voice** or **text** replies. It runs on the Twilio WhatsApp
-sandbox. Flow, setup and limits are in **[docs/WHATSAPP.md](docs/WHATSAPP.md)**.
-
 ## What you do by speaking
 
 | Task | Today | With Chitragupta |
@@ -78,6 +73,11 @@ docker compose up --build
 ```
 Then tap the microphone, speak, and tap again. Browsers allow the microphone only on `localhost` or over HTTPS.
 
+## Order on WhatsApp
+
+Customers can order by text, voice note or tap, and choose **voice** or **text** replies. It runs on the Twilio WhatsApp
+sandbox. Flow, setup and limits are in **[docs/WHATSAPP.md](docs/WHATSAPP.md)**.
+
 ## API keys and environment variables
 
 **All are optional.** The app starts with none of them. To set them, copy [`.env.example`](.env.example) to `.env`.
@@ -124,6 +124,7 @@ That file has the common ones; add any other from the tables below.
 | `EMAIL_IMAP_HOST`, `EMAIL_POLL_SEC`, `EMAIL_FOLDER` | mail server (`imap.gmail.com`), seconds between checks (`5`), folder (`INBOX`) |
 | `PAY_TTL_MIN` | minutes before an unpaid phone order is cancelled (`15`) |
 | `VOICE_PORT`, `VOICE_SHOPS` | separate port for phone endpoints; shop codes allowed to take calls |
+| `PHONE_SHOP` | send every phone order to this shop code |
 | `PHONE_AGENT_NUMBER`, `PUBLIC_URL` | number owners forward calls to; public app address |
 | `PHONE_LEAD_MIN` | minutes before pickup that cooking starts (`30`) |
 | `PHONE_PAY` | `link` to text callers a payment link |
@@ -135,11 +136,21 @@ That file has the common ones; add any other from the tables below.
 
 ## Live app
 
-**https://shop.golla.in/** runs in multi-shop mode. Try it with the test shop: code `ZQ8N3B`, owner PIN `123456`.
+**The latest version is deployed on `arena21`**, serving **https://shop.golla.in/** with WhatsApp ordering on. It runs in
+multi-shop mode. Try it with the test shop: code `ZQ8N3B`, owner PIN `123456`.
 Creating a new shop there needs an invite key; [run it with Docker](#run-it) to create your own.
 
 The [Android APK](../../releases/latest) connects to the same server. Install it (allow "install unknown apps"), then join
 with a shop code. Counter and Kitchen need only the code; Owner also needs the PIN.
+
+### Updating the server
+On `arena21` the app is the `chitragupta` systemd service, running a copy of the code (not a git checkout) from
+`~/chitragupta`. Its `.env` and `data/` stay on the server.
+
+1. Back up `~/chitragupta`.
+2. Copy `server.js`, `src`, `public`, `profiles`, `test`, `scripts`, `package.json` and `package-lock.json` into it.
+   Run `npm ci --omit=dev` if dependencies changed.
+3. `sudo systemctl restart chitragupta`, then check that `curl localhost:3100/api/health` answers.
 
 ## How it works
 
@@ -168,6 +179,7 @@ with a shop code. Counter and Kitchen need only the code; Owner also needs the P
 | **Groq** or a self-hosted **Sarvam 30B** model | understanding free-form orders and open questions | built-in rules handle common orders and questions |
 | **Sarvam voice agent** | phone calls | the counter, kitchen and owner screens keep working |
 | **Your bank's credit-alert e-mail** (read over IMAP) | knowing that a UPI payment arrived | demo mode simulates payment; `npm run check-mail` shows how your bank's mails are read |
+| **Twilio** WhatsApp sandbox | ordering on WhatsApp | the web app, Android app and phone orders keep working |
 
 ## Shop types
 
@@ -226,7 +238,7 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 
 ### Tests
 ```bash
-npm test      # 10 offline test files: order flow, kitchen, many shops, phone orders, payment and pickup codes
+npm test      # 11 offline test files: order flow, kitchen, many shops, phone and WhatsApp orders, payment and pickup codes
 ```
 
 ### Project layout
@@ -236,12 +248,12 @@ npm test      # 10 offline test files: order flow, kitchen, many shops, phone or
 | `web/` | web app (React + TypeScript + Vite): Onboarding, Counter, Kitchen, Owner, Admin. `npm run dev:web` for the dev server, `npm run build:web` to build into `web/dist` (the Docker image does this itself) |
 | `android/` | native Android app |
 | `profiles/` | shop types |
-| `docs/` | phone agent setup, scaling notes, pitch |
+| `docs/` | WhatsApp and phone agent setup, scaling notes, pitch |
 | `test/`, `scripts/`, `voice-lab/` | tests, demo data and load test, speech accuracy script |
 
 ## Prototype status
-**Working:** voice ordering with a speech key, kitchen scheduling, pickup codes, many shops, phone orders, owner briefing, Android app.
+**Working:** voice ordering with a speech key, kitchen scheduling, pickup codes, many shops, phone orders, WhatsApp ordering (Twilio sandbox), owner briefing, Android app.
 
 **Simulated:** payments.
 
-**Not yet:** real SMS, WhatsApp ordering, spoken reviews, the same dish batched across orders.
+**Not yet:** real SMS, a verified WhatsApp Business number, spoken reviews, the same dish batched across orders.

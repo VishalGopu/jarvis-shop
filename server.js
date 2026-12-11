@@ -22,6 +22,7 @@ import { fmtClock } from "./src/telephony.js";
 import { recentSms, smsProvider } from "./src/sms.js";
 import { say, replyLang } from "./src/phrases.js";
 import { attachVoice, handlePhoneTool } from "./src/voice.js";
+import { handleWhatsApp, notifyPaid, notifyReady, whatsappEnabled } from "./src/whatsapp.js";
 
 const types = { ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon", ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" };
@@ -316,7 +317,7 @@ async function gateway(req, res) {
 // first start with DEMO_SHOP on: create the test shop and give it sample orders
 if (demoOn()) { const shop = await ensureDemoShop(); if (shop) saveState(shop.id, sampleState(shop.profile)); console.log(`Test shop ready: code ${DEMO.code}, owner PIN ${DEMO.pin}`); }
 const server = http.createServer(gateway);
-server.listen(process.env.PORT || 3000, "0.0.0.0", () => console.log(`Chitragupta for Shops on :${process.env.PORT || 3000}  mode=${isMulti() ? "multi-shop" : "single-shop"}  sarvam=${sarvamEnabled()}  parser=${parserName()}`));
+server.listen(process.env.PORT || 3000, "0.0.0.0", () => console.log(`Chitragupta for Shops on :${process.env.PORT || 3000}  mode=${isMulti() ? "multi-shop" : "single-shop"}  sarvam=${sarvamEnabled()}  parser=${parserName()}  whatsapp=${whatsappEnabled()}`));
 if (isEmail()) startMailWatcher((m) => console.log(`[bank mail] ${m}`));   // real payments: watch the mailbox for the bank's credit alerts
 // Phone orders: a telephony provider streams each call to /voice?shop=<code>&key=<VOICE_KEY> (see src/voice.js)
 // VOICE_PORT puts the call endpoint on its own port, so a public tunnel can expose just that and not the whole shop API
