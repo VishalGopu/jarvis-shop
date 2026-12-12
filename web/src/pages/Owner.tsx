@@ -9,6 +9,7 @@ import { base, get, post } from "../lib/api";
 import { say } from "../lib/audio";
 import { useSignOut } from "../lib/session";
 import { fmtQty } from "../lib/units";
+import { APP_VERSION } from "../lib/types";
 import type { Chef, Dict, MenuItem } from "../lib/types";
 
 type Tab = "today" | "menu" | "team" | "shop";
@@ -68,6 +69,14 @@ function SelfOrderCard({ info, onSaved }: { info: Dict; onSaved: () => void }) {
     <p className="small muted">Time to order: how long a customer can keep choosing before placing the order. When it runs out, the page speaks to them in their language, asks them to contact the staff, and offers the extra time once; after that it stops and asks them to step aside. There is no limit on how many items or changes they make inside the time. Time to pay: how long they have to pay, then an unpaid order is cancelled and its stock freed.</p>
     <button className="btn block" disabled={!ok || same} onClick={async () => { if (await save(show, "/api/shop/limits", { orderMin: o, payMin: p, extMin: x })) { show("Limits saved.", "success"); onSaved(); } }}>Save limits</button></div>;
 }
+function FeedbackCard({ f }: { f?: Dict }) {
+  if (!f || !f.n) return <div className="card"><h3 className="label">Customer feedback · last 7 days</h3><p className="muted">No reviews yet. Customers get a "Rate your order" link after they order.</p></div>;
+  const q = f.qty || {}, word = (k: string) => (k === "less" ? "too little" : k === "more" ? "too much" : "just right");
+  return <div className="card"><h3 className="label">Customer feedback · last 7 days</h3>
+    <div className="orderline"><span>Quality</span><span>{f.avgQuality} / 5 · {f.n} reviews</span></div>
+    <div className="orderline"><span>Quantity</span><span>{q.less || 0} too little · {q.ok || 0} just right · {q.more || 0} too much</span></div>
+    {(f.recent || []).map((r: Dict) => <div key={r.number} className={`orderline ${r.quality <= 2 || r.quantity === "less" ? "late" : ""}`}><span>#{r.number} · {r.quality}★ · {word(r.quantity)}</span><span style={{ textAlign: "right" }}>{r.comment || ""}</span></div>)}</div>;
+}
 const dur = (sec: number | null | undefined) => sec == null ? "–" : sec < 90 ? `${sec}s` : `${Math.round(sec / 6) / 10} min`;
 function TimingCard({ t }: { t?: Dict }) {
   if (!t) return null;
@@ -101,6 +110,7 @@ function Today({ pack, bump }: { pack: boolean; bump: number }) {
         <div className="two"><Tile label="Sales" value={"₹" + f.today.revenue} extra={compare(f.today.revenue, f.yesterday.revenueByNow)} /><Tile label="Orders" value={f.today.orders} extra={compare(f.today.orders, f.yesterday.ordersByNow)} />
           <Tile label="Average wait" value={f.today.avgWaitMin != null ? f.today.avgWaitMin + " min" : "–"} /><Tile label="Busiest hour" value={f.week.peakHour != null ? f.week.peakHour + ":00" : "–"} /></div>
         <TimingCard t={f.today.timing} />
+        <FeedbackCard f={f.feedback} />
         {f.today.top?.length > 0 && <List title="Top items today" rows={f.today.top.map((i: Dict) => [i.name, i.qty])} />}
       </>}</div>
       <div className="stack">{brief && <>
@@ -141,7 +151,7 @@ function MenuTab({ items, pack, reload, setItems }: { items: MenuItem[]; pack: b
   );
 }
 function ItemSheet({ item, items, pack, onClose, onSaved }: { item: MenuItem | null; items: MenuItem[]; pack: boolean; onClose: () => void; onSaved: (m: MenuItem[]) => void }) {
-  const { show } = useShell(), unit0 = item?.unit || (pack ? "packet" : "plate"), units = UNITS.includes(unit0) ? UNITS : [unit0, ...UNITS];
+  const { show } = useShell(), { confirm } = useDialogs(), unit0 = item?.unit || (pack ? "packet" : "plate"), units = UNITS.includes(unit0) ? UNITS : [unit0, ...UNITS];
   const [f, setF] = useState({ name: item?.name ?? "", price: String(item?.price ?? ""), unit: unit0, step: String(item?.step ?? 1), stock: item?.stock == null ? "" : String(item.stock), aliases: (item?.aliases || []).join(", ") });
   const set = (k: keyof typeof f, v: string) => setF((o) => ({ ...o, [k]: v }));
   async function put(next: MenuItem[]) { const r = await save(show, "/api/catalog", { items: next }); if (r) onSaved(r.menu.items); }
@@ -158,7 +168,7 @@ function ItemSheet({ item, items, pack, onClose, onSaved }: { item: MenuItem | n
         <div className="row">{field("step", "Step", { type: "number", min: 0.01, step: "any" })}{field("stock", "Stock (optional)", { type: "number", min: 0, step: "any" })}</div>
         {field("aliases", "Other names customers say (comma separated)", { placeholder: "chawal, चावल" })}
         <button className="btn block">Save</button>
-        {item && <button type="button" className="btn tertiary block" onClick={() => put(items.filter((i) => i.id !== item.id))}>Delete item</button>}
+        {item && <button type="button" className="btn tertiary block" onClick={async () => { if (await confirm(`Delete ${item.name}?`, "It disappears from the menu at once. Orders already taken keep it.", "Delete")) put(items.filter((i) => i.id !== item.id)); }}>Delete item</button>}
       </form>
     </Sheet>
   );
@@ -240,7 +250,7 @@ function ShopTab({ P, pack, reload }: { P: Dict; pack: boolean; reload: () => vo
           <button key={k} className={`chip ${P.payWhen === k ? "on" : ""}`} aria-pressed={P.payWhen === k} onClick={async () => { if (P.payWhen !== k && await save(show, "/api/shop/pay-when", { payWhen: k })) load(); }}>{P.payWhen === k && <Icon name="check" />}{t}</button>)}</div>
         <p className="small muted" style={{ marginTop: 8 }}>{P.payWhen === "after" ? "The order goes to the kitchen at once. The customer pays when it is ready." : "The order is placed and the kitchen starts only after the payment is confirmed."} Change it when no orders are open.</p></div>}
       {L && <p className="small muted">Today: voice {t.stt || 0}/{L.stt} · speech {t.tts || 0}/{L.tts} characters · model {t.llm || 0}/{L.llm}</p>}
-      <p className="small muted">Server: {base() || location.origin}</p>
+      <p className="small muted">Server: {base() || location.origin} · app version {APP_VERSION}</p>
       <button className="btn secondary block" onClick={async () => { if (await confirm("Disconnect?", "You'll need the shop code (and owner PIN) to come back.", "Disconnect")) signOut(); }}>Disconnect this device</button>
     </section>
   );

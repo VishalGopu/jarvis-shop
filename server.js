@@ -11,7 +11,7 @@ import { loadState, saveState } from "./src/store.js";
 import { sampleState } from "./src/demo.js";
 import { verifyPayToken, selfToken, verifySelf, payToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
 import { allowed, track, usageView } from "./src/usage.js";
-import { startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, setCatalog, findDish } from "./src/orders.js";
+import { startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, addReview, setCatalog, findDish } from "./src/orders.js";
 import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
@@ -228,7 +228,7 @@ async function serveStatic(res, pathname) {
   try { return send(path, await readFile(new URL("." + path, WEB))); }
   catch (e) {
     if (e.code !== "ENOENT" && e.code !== "EISDIR") throw e;
-    if (extname(pathname) === "" && !pathname.startsWith("/api/")) return send("/index.html", await readFile(new URL("index.html", WEB)));   // client-side routes: /counter, /kitchen, /owner, /admin
+    if ((extname(pathname) === "" || pathname.startsWith("/review/")) && !pathname.startsWith("/api/")) return send("/index.html", await readFile(new URL("index.html", WEB)));   // client-side routes: /counter, /kitchen, /owner, /admin
     return json(res, 404, { error: "not found" });
   }
 }
@@ -252,7 +252,7 @@ async function payRoute(req, res, p) {
   return await runIn(t, async () => {
     const o = orders.find((x) => x.id === tok.order); if (!o) return payPage(res, 404, "<h1>Order not found</h1>");
     const items = o.lines.map((l) => `<div class="row"><span>${esc(lineText(l, true))}</span><span>₹${l.amount}</span></div>`).join(""), when = o.pickupAt ? fmtClock(o.pickupAt) : "";
-    const done = `<div class="ok">✔</div><h1 style="text-align:center">Payment received</h1><p style="text-align:center">Order <b>#${o.number}</b>${when ? ` · pickup <b>${esc(when)}</b>` : ""}</p><p class="mut" style="text-align:center">Show this code at ${esc(menu.shop)}: <b style="font-size:26px;letter-spacing:4px">${esc(o.pin)}</b></p>`;
+    const done = `<div class="ok">✔</div><h1 style="text-align:center">Payment received</h1><p style="text-align:center">Order <b>#${o.number}</b>${when ? ` · pickup <b>${esc(when)}</b>` : ""}</p><p class="mut" style="text-align:center">Show this code at ${esc(menu.shop)}: <b style="font-size:26px;letter-spacing:4px">${esc(o.pin)}</b></p><p style="text-align:center"><a href="/review/${esc(m[1])}" style="color:#012b72;font-weight:700">Rate your order after you have eaten</a></p>`;
     if (m[2]) {                                                                            // POST /pay/<token>/confirm
       if (req.method !== "POST") return json(res, 405, { error: "use POST" });
       if (o.status !== "awaiting_payment") return json(res, 200, { ok: o.status !== "cancelled", status: o.status, number: o.number });
@@ -312,8 +312,28 @@ async function selfRoute(req, res, p) {
     if (!selfAllowed(clientIp(req))) return json(res, 429, { error: "Too many orders from this device. Try again later." });
     if (orders.filter((o) => o.source === "self" && o.status === "awaiting_payment").length >= 40) return json(res, 429, { error: "The shop is very busy. Please try again in a minute." });
     let o; try { o = createOrder(b.cart, replyLang(b.lang), "", { source: "self", orderMs: took }); } catch (e) { return json(res, 409, { error: e.message }); }
-    if (menu.payWhen === "after") { dispatch(); emit("order", { order: view(o), text: slipText(o) }); return json(res, 200, { number: o.number, pin: o.pin, total: o.total, payLater: true }); }
+    if (menu.payWhen === "after") { dispatch(); emit("order", { order: view(o), text: slipText(o) }); return json(res, 200, { number: o.number, pin: o.pin, total: o.total, payLater: true, reviewUrl: `/review/${payToken(t.id, o.id)}` }); }
     return json(res, 200, { number: o.number, pin: o.pin, total: o.total, payUrl: `/pay/${payToken(t.id, o.id)}` });
+  });
+}
+// ---- review page (no login): the same signed link that pays an order opens its review. Spoken questions are fixed phrases in the customer's language.
+async function reviewRoute(req, res, p) {
+  const m = p.match(/^\/api\/review\/([^/]+)(\/speak)?$/), tok = m && verifyPayToken(m[1]);
+  if (!tok) return json(res, 404, { error: "This review link is not valid." });
+  let t; if (isMulti()) { const meta = getShop(tok.shop); if (!meta) return json(res, 404, { error: "Shop not found." }); t = loadTenant(meta.id, { name: meta.name, profile: meta.profile, plan: meta.plan }); } else t = loadTenant("default");
+  if (!t.hooks.ready) wire(t);
+  return await runIn(t, async () => {
+    const o = orders.find((x) => x.id === tok.order); if (!o) return json(res, 404, { error: "Order not found." });
+    if (req.method === "GET") return json(res, 200, { shop: menu.shop, number: o.number, status: o.status, reviewed: !!o.review, canReview: !!o.paidAt || o.status === "ready" || o.status === "delivered" });
+    if (req.method !== "POST") return json(res, 405, { error: "use GET or POST" });
+    const b = JSON.parse((await body(req)).toString() || "{}");
+    if (m[2]) {
+      if (!speakAllowed(clientIp(req))) return json(res, 429, { error: "Too many requests." });
+      const P = say(b.lang), text = b.key === "ask" ? P.reviewAsk(menu.shop) : b.key === "sorry" ? P.reviewSorry : b.key === "thanks" ? P.reviewThanks : null;
+      return text ? json(res, 200, { text, audio: await speak(text, b.lang) }) : json(res, 400, { error: "unknown phrase" });
+    }
+    const r = addReview(o, b); if (r.error) return json(res, r.review ? 409 : 400, { error: r.error });
+    emit("update"); return json(res, 200, { ok: true });
   });
 }
 async function gateway(req, res) {
@@ -325,6 +345,7 @@ async function gateway(req, res) {
     if (p.startsWith("/phone/")) return await handlePhoneTool(req, res, voiceHooks);
     if (p.startsWith("/pay/")) return await payRoute(req, res, p);
     if (p.startsWith("/api/self/")) return await selfRoute(req, res, p);
+    if (p.startsWith("/api/review/")) return await reviewRoute(req, res, p);
     if (p.startsWith("/wa/")) return await handleWhatsApp(req, res, { ...voiceHooks, tenantFor: shopTenant });   // not limited by the phone-order settings
     if (!p.startsWith("/api/")) return await serveStatic(res, p);
     let tenant, role = "owner";

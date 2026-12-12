@@ -6,3 +6,6 @@ export interface Order { id: string; number: number; status: string; total: numb
 export interface CartItem { id: string; qty: number; note?: string }
 export interface Config { menu: { shop: string; items: MenuItem[] }; mock: boolean; payMode?: string; profile: Dict }
 export interface Chef { id: string; name: string; lang: string; online: boolean; skills: string[]; also?: string[]; helpAny?: boolean; task?: Dict | null; queued?: Dict[]; [k: string]: any }
+
+declare const __APP_VERSION__: string;
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev";

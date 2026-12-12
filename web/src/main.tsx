@@ -11,10 +11,15 @@ import { Kitchen } from "./pages/Kitchen";
 import { Owner } from "./pages/Owner";
 import { Admin } from "./pages/Admin";
 import { SelfOrder } from "./pages/SelfOrder";
+import { Review } from "./pages/Review";
 
 setServer(false);
 // installable web app (browsers only allow this over HTTPS or on localhost)
-if ("serviceWorker" in navigator && import.meta.env.PROD) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  const had = !!navigator.serviceWorker.controller;                       // a new version takes over an open page: reload once so nobody keeps looking at the old screens
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) location.reload(); });
+  navigator.serviceWorker.register("/sw.js").then((r) => r.update()).catch(() => {});
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -27,6 +32,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/owner" element={<Owner />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/order/:code" element={<SelfOrder />} />
+          <Route path="/review/:token" element={<Review />} />
           <Route path="*" element={<Onboarding />} />
         </Routes>
       </DialogHost>

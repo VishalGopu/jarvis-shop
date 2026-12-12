@@ -10,7 +10,7 @@ type Cfg = { shop: string; items: MenuItem[]; payOnline: boolean; orderMin: numb
 const LANGS: [string, string][] = [["en-IN", "English"], ["hi-IN", "हिन्दी"], ["te-IN", "తెలుగు"]];
 const YES = /\b(yes|yeah|yep|yup|ok|okay|sure)\b|हाँ|हां|जी|ठीक|అవును|సరే|ఔను/i, NO = /\b(no|nope|nah)\b|नहीं|नही|कैंसल|కాదు|వద్దు|లేదు/i;
 const pickLang = () => { try { const v = localStorage.getItem("selflang"); if (v) return v; } catch { /* ignore */ } const n = (navigator.language || "en").slice(0, 2); return n === "hi" ? "hi-IN" : n === "te" ? "te-IN" : "en-IN"; };
-type Done = { number: number; pin: string; total: number; payLater?: boolean };
+type Done = { number: number; pin: string; total: number; payLater?: boolean; reviewUrl?: string };
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 export function SelfOrder() {
@@ -84,7 +84,8 @@ export function SelfOrder() {
   if (done) return <div className="app"><main className="page"><div className="scroll center-col" style={{ paddingTop: 56 }}>
     <div className="ok" style={{ fontSize: 48 }}>✔</div><h1 className="title">Order #{done.number} placed</h1>
     <p className="muted">Pickup code</p><div className="display" style={{ letterSpacing: 6 }}>{done.pin}</div>
-    <p className="muted">Pay ₹{done.total} when it's ready. Show this code at the counter.</p></div></main></div>;
+    <p className="muted">Pay ₹{done.total} when it's ready. Show this code at the counter.</p>
+    {done.reviewUrl && <a className="btn secondary" href={done.reviewUrl}>Rate your order after you eat</a>}</div></main></div>;
   if (!cfg) return <div className="app"><main className="page"><div className="scroll" style={{ paddingTop: 24 }}><Skeleton /></div></main></div>;
 
   return (

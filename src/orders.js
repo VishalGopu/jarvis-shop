@@ -100,6 +100,15 @@ export function setLimits({ orderMin, payMin, extMin }) {
   if (!ok(extMin, 1, 5)) return { error: "extra time must be 1 to 5 minutes" };
   cur().limits = { orderMin, payMin, extMin }; persist(); return { ok: true, limits: getLimits() };
 }
+/** A customer's review of one order: quantity (less | ok | more), quality 1 to 5, and an optional comment. One per order; returns the saved review. */
+export function addReview(o, { quantity, quality, comment }) {
+  if (o.review) return { error: "already reviewed", review: o.review };
+  if (!o.paidAt && o.status !== "ready" && o.status !== "delivered") return { error: "You can review the order after it is paid or ready." };
+  const q = Number(quality);
+  if (!["less", "ok", "more"].includes(quantity)) return { error: "choose too little, just right or too much" };
+  if (!Number.isInteger(q) || q < 1 || q > 5) return { error: "choose 1 to 5 for quality" };
+  o.review = { quantity, quality: q, comment: String(comment || "").trim().slice(0, 300), at: Date.now() }; persist(); return { ok: true, review: o.review };
+}
 /** Owner choice: "before" = the order is placed (kitchen starts) once the payment is confirmed; "after" = it starts now and the customer pays when it is ready. */
 export function setPayWhen(when) {
   if (!["before", "after"].includes(when)) return { error: "choose before or after" };
@@ -121,6 +130,7 @@ export function setCatalog(list) {
   }
   if (!out.length) return { error: "no valid items" };
   menu.items = out; cur().byId = Object.fromEntries(out.map((i) => [i.id, i]));
+  for (const id of [...soldOut]) if (!byId[id]) soldOut.delete(id);          // a removed dish is no longer "sold out"
   kitchenState.chefs.forEach((c) => { c.skills = c.skills.filter((d) => byId[d]); c.also = (c.also || []).filter((d) => byId[d]); });
   persist(); return { ok: true, items: out };
 }
