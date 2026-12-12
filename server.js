@@ -252,7 +252,7 @@ async function payRoute(req, res, p) {
   return await runIn(t, async () => {
     const o = orders.find((x) => x.id === tok.order); if (!o) return payPage(res, 404, "<h1>Order not found</h1>");
     const items = o.lines.map((l) => `<div class="row"><span>${esc(lineText(l, true))}</span><span>₹${l.amount}</span></div>`).join(""), when = o.pickupAt ? fmtClock(o.pickupAt) : "";
-    const done = `<div class="ok">✔</div><h1 style="text-align:center">Payment received</h1><p style="text-align:center">Order <b>#${o.number}</b>${when ? ` · pickup <b>${esc(when)}</b>` : ""}</p><p class="mut" style="text-align:center">Show this code at ${esc(menu.shop)}: <b style="font-size:26px;letter-spacing:4px">${esc(o.pin)}</b></p><p style="text-align:center"><a href="/review/${esc(m[1])}" style="color:#012b72;font-weight:700">Rate your order after you have eaten</a></p>`;
+    const done = `<div class="ok">✔</div><h1 style="text-align:center">Payment received</h1><p style="text-align:center">Order <b>#${o.number}</b>${when ? ` · pickup <b>${esc(when)}</b>` : ""}</p><p class="mut" style="text-align:center">Show this code at ${esc(menu.shop)}: <b style="font-size:26px;letter-spacing:4px">${esc(o.pin)}</b></p><p style="text-align:center"><a href="/review/${esc(m[1])}" style="color:#012b72;font-weight:700">Rate your order (optional, once you have collected it)</a></p>`;
     if (m[2]) {                                                                            // POST /pay/<token>/confirm
       if (req.method !== "POST") return json(res, 405, { error: "use POST" });
       if (o.status !== "awaiting_payment") return json(res, 200, { ok: o.status !== "cancelled", status: o.status, number: o.number });
@@ -324,7 +324,7 @@ async function reviewRoute(req, res, p) {
   if (!t.hooks.ready) wire(t);
   return await runIn(t, async () => {
     const o = orders.find((x) => x.id === tok.order); if (!o) return json(res, 404, { error: "Order not found." });
-    if (req.method === "GET") return json(res, 200, { shop: menu.shop, number: o.number, status: o.status, reviewed: !!o.review, canReview: !!o.paidAt || o.status === "ready" || o.status === "delivered" });
+    if (req.method === "GET") return json(res, 200, { shop: menu.shop, number: o.number, status: o.status, reviewed: !!o.review, canReview: o.status === "delivered" });
     if (req.method !== "POST") return json(res, 405, { error: "use GET or POST" });
     const b = JSON.parse((await body(req)).toString() || "{}");
     if (m[2]) {

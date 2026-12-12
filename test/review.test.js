@@ -16,7 +16,12 @@ try {
   let info = await (await fetch(base + api)).json(); assert.equal(info.canReview, false, "not before it is paid");
   assert.equal((await post(api, { quantity: "ok", quality: 5 })).status, 400);
   await post(co.payUrl + "/confirm");                                                    // mock payment
-  info = await (await fetch(base + api)).json(); assert.equal(info.canReview, true); assert.equal(info.reviewed, false);
+  info = await (await fetch(base + api)).json(); assert.equal(info.canReview, false, "paid is not enough: the review is for after the order is collected");
+  assert.equal((await post(api, { quantity: "ok", quality: 5 })).status, 400);
+  const num = co.number;
+  await post("/api/ready", { number: num }); await post("/api/deliver", { number: num, pin: co.pin });
+  info = await (await fetch(base + api)).json(); assert.equal(info.canReview, true, "after it is delivered"); assert.equal(info.reviewed, false);
+  assert.equal((await post(api, {})).status, 400, "an empty review is not saved");
 
   // the agent's questions are fixed phrases in the customer's language
   const ask = await (await post(api + "/speak", { key: "ask", lang: "te-IN" })).json(); assert.match(ask.text, /నాణ్యత/);
@@ -31,6 +36,11 @@ try {
 
   const f = (await (await fetch(base + "/api/insights")).json()).facts.feedback;
   assert.equal(f.n, 1); assert.equal(f.avgQuality, 2); assert.equal(f.qty.less, 1); assert.equal(f.recent[0].comment, "Portion was small");
+  // all three parts are optional on their own
+  const co2 = await (await post("/api/self/-/checkout", { cart: [{ id: item.id, qty: 1 }], session: (await (await fetch(base + "/api/self/-")).json()).session })).json(); const t2 = co2.payUrl.split("/").pop();
+  await post(co2.payUrl + "/confirm"); await post("/api/ready", { number: co2.number }); await post("/api/deliver", { number: co2.number, pin: co2.pin });
+  assert.equal((await post(`/api/review/${t2}`, { comment: "Tasty" })).status, 200, "a comment alone is a review");
+  const g = (await (await fetch(base + "/api/insights")).json()).facts.feedback; assert.equal(g.n, 2); assert.equal(g.avgQuality, 2, "average counts only the stars that were given");
   const pageHtml = await fetch(base + "/review/" + tok); assert.equal(pageHtml.status, 200, "the review page itself opens (the link has a dot in it)"); assert.match(await pageHtml.text(), /<div id="root">/);
   console.log("review ok");
 } finally { server.kill(); }

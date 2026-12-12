@@ -70,12 +70,12 @@ function SelfOrderCard({ info, onSaved }: { info: Dict; onSaved: () => void }) {
     <button className="btn block" disabled={!ok || same} onClick={async () => { if (await save(show, "/api/shop/limits", { orderMin: o, payMin: p, extMin: x })) { show("Limits saved.", "success"); onSaved(); } }}>Save limits</button></div>;
 }
 function FeedbackCard({ f }: { f?: Dict }) {
-  if (!f || !f.n) return <div className="card"><h3 className="label">Customer feedback · last 7 days</h3><p className="muted">No reviews yet. Customers get a "Rate your order" link after they order.</p></div>;
+  if (!f || !f.n) return <div className="card"><h3 className="label">Customer feedback · last 7 days</h3><p className="muted">No reviews yet. Reviews are optional: customers get a "Rate your order" link and can leave one after they collect their order.</p></div>;
   const q = f.qty || {}, word = (k: string) => (k === "less" ? "too little" : k === "more" ? "too much" : "just right");
   return <div className="card"><h3 className="label">Customer feedback · last 7 days</h3>
-    <div className="orderline"><span>Quality</span><span>{f.avgQuality} / 5 · {f.n} reviews</span></div>
+    <div className="orderline"><span>Quality</span><span>{f.avgQuality != null ? `${f.avgQuality} / 5 · ` : ""}{f.n} {f.n === 1 ? "review" : "reviews"}</span></div>
     <div className="orderline"><span>Quantity</span><span>{q.less || 0} too little · {q.ok || 0} just right · {q.more || 0} too much</span></div>
-    {(f.recent || []).map((r: Dict) => <div key={r.number} className={`orderline ${r.quality <= 2 || r.quantity === "less" ? "late" : ""}`}><span>#{r.number} · {r.quality}★ · {word(r.quantity)}</span><span style={{ textAlign: "right" }}>{r.comment || ""}</span></div>)}</div>;
+    {(f.recent || []).map((r: Dict) => <div key={r.number} className={`orderline ${(r.quality && r.quality <= 2) || r.quantity === "less" ? "late" : ""}`}><span>#{r.number}{r.quality ? ` · ${r.quality}★` : ""}{r.quantity ? ` · ${word(r.quantity)}` : ""}</span><span style={{ textAlign: "right" }}>{r.comment || ""}</span></div>)}</div>;
 }
 const dur = (sec: number | null | undefined) => sec == null ? "–" : sec < 90 ? `${sec}s` : `${Math.round(sec / 6) / 10} min`;
 function TimingCard({ t }: { t?: Dict }) {

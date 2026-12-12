@@ -85,7 +85,7 @@ export function SelfOrder() {
     <div className="ok" style={{ fontSize: 48 }}>✔</div><h1 className="title">Order #{done.number} placed</h1>
     <p className="muted">Pickup code</p><div className="display" style={{ letterSpacing: 6 }}>{done.pin}</div>
     <p className="muted">Pay ₹{done.total} when it's ready. Show this code at the counter.</p>
-    {done.reviewUrl && <a className="btn secondary" href={done.reviewUrl}>Rate your order after you eat</a>}</div></main></div>;
+    {done.reviewUrl && <a className="btn secondary" href={done.reviewUrl}>Rate your order later (optional)</a>}</div></main></div>;
   if (!cfg) return <div className="app"><main className="page"><div className="scroll" style={{ paddingTop: 24 }}><Skeleton /></div></main></div>;
 
   return (

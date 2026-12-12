@@ -20,8 +20,10 @@ const friendly = (n) => (n < 8 ? Math.max(1, Math.ceil(n)) : Math.round(n / 5) *
 // what customers said about the food: quality 1 to 5, quantity (less | ok | more), and their latest words
 const feedback = (list) => {
   const rs = list.filter((o) => o.review); if (!rs.length) return { n: 0 };
-  const qty = { less: 0, ok: 0, more: 0 }; rs.forEach((o) => qty[o.review.quantity]++);
-  return { n: rs.length, avgQuality: r1(avg(rs.map((o) => o.review.quality))), qty, recent: rs.filter((o) => o.review.comment || o.review.quality <= 2 || o.review.quantity === "less").sort((a, b) => b.review.at - a.review.at).slice(0, 5).map((o) => ({ number: o.number, quality: o.review.quality, quantity: o.review.quantity, comment: o.review.comment })) };
+  const qty = { less: 0, ok: 0, more: 0 }; rs.forEach((o) => o.review.quantity && qty[o.review.quantity]++);
+  const stars = rs.filter((o) => o.review.quality).map((o) => o.review.quality);
+  const poor = (r) => r.quality <= 2 || r.quantity === "less";
+  return { n: rs.length, avgQuality: r1(avg(stars)), qty, recent: rs.filter((o) => o.review.comment || poor(o.review)).sort((a, b) => b.review.at - a.review.at).slice(0, 5).map((o) => ({ number: o.number, quality: o.review.quality || null, quantity: o.review.quantity || null, comment: o.review.comment })) };
 };
 // how long things took, from the order log: ordering (self-order page), paying, cooking, and the wait to be handed over
 const sec = (xs) => (xs.length ? Math.round(avg(xs)) : null);
