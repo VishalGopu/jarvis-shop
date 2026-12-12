@@ -17,6 +17,13 @@ const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
 const friendly = (n) => (n < 8 ? Math.max(1, Math.ceil(n)) : Math.round(n / 5) * 5);
 
+// how long things took, from the order log: ordering (self-order page), paying, cooking, and the wait to be handed over
+const sec = (xs) => (xs.length ? Math.round(avg(xs)) : null);
+const timing = (list) => {
+  const ord = list.filter((o) => o.orderMs > 0).map((o) => o.orderMs / 1000), pay = list.filter((o) => o.payMs > 0).map((o) => o.payMs / 1000);
+  const cook = list.filter((o) => o.readyAt && Tm(o)).map((o) => (o.readyAt - Tm(o)) / 1000), hand = list.filter((o) => o.deliveredAt && o.readyAt).map((o) => (o.deliveredAt - o.readyAt) / 1000);
+  return { orderSec: sec(ord), orderSlowestSec: ord.length ? Math.round(Math.max(...ord)) : null, orderN: ord.length, paySec: sec(pay), paySlowestSec: pay.length ? Math.round(Math.max(...pay)) : null, payN: pay.length, cookSec: sec(cook), handoverSec: sec(hand) };
+};
 export function facts(now = Date.now()) {
   const t0 = startOfDay(now), all = orders.filter((o) => o.paidAt && (o.shop || "canteen") === menu.id);
   const within = (a, b) => all.filter((o) => o.paidAt >= a && o.paidAt < b);
@@ -43,7 +50,7 @@ export function facts(now = Date.now()) {
   const stock = menu.items.filter((i) => i.stock != null).map((i) => { const perDay = (wq[i.id] || 0) / 7; return { name: i.name, unit: i.unit, stock: i.stock, perDay: r1(perDay), daysLeft: perDay > 0 ? r1(i.stock / perDay) : null }; }).sort((a, b) => (a.daysLeft ?? 99) - (b.daysLeft ?? 99));
   return {
     shop: menu.shop, kind: menu.kindLabel, fulfil: menu.fulfil, generatedAt: now, stock,
-    today: { orders: A.orders, revenue: A.revenue, avgOrder: A.orders ? Math.round(A.revenue / A.orders) : 0, avgWaitMin: r1(avg(today.filter((o) => o.readyAt).map((o) => (o.readyAt - Tm(o)) / 60000))), top: A.items.slice(0, 3).map(({ name, qty }) => ({ name, qty })), cancelled: orders.filter((o) => o.status === "cancelled" && o.createdAt >= t0 && (o.shop || "canteen") === menu.id).length },
+    today: { orders: A.orders, revenue: A.revenue, avgOrder: A.orders ? Math.round(A.revenue / A.orders) : 0, avgWaitMin: r1(avg(today.filter((o) => o.readyAt).map((o) => (o.readyAt - Tm(o)) / 60000))), timing: timing(today), top: A.items.slice(0, 3).map(({ name, qty }) => ({ name, qty })), cancelled: orders.filter((o) => o.status === "cancelled" && o.createdAt >= t0 && (o.shop || "canteen") === menu.id).length },
     yesterday: { orders: Y.orders, revenue: Y.revenue, ordersByNow: YS.orders, revenueByNow: YS.revenue },
     week: { orders: W.orders, revenue: W.revenue, perDay, top: W.items.slice(0, 3).map(({ name, qty, revenue }) => ({ name, qty, revenue })), slow, peakHour, hourly },
     tomorrow: { prep, basis: sameDays.length ? "same weekday" : "7-day average" },

@@ -9,9 +9,9 @@ import { startMailWatcher } from "./src/bankmail.js";
 import { runIn, isMulti, cur } from "./src/tenant.js";
 import { loadState, saveState } from "./src/store.js";
 import { sampleState } from "./src/demo.js";
-import { verifyPayToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
+import { verifyPayToken, selfToken, verifySelf, payToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
 import { allowed, track, usageView } from "./src/usage.js";
-import { startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setCatalog, findDish } from "./src/orders.js";
+import { startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, setCatalog, findDish } from "./src/orders.js";
 import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
@@ -107,6 +107,8 @@ async function app(req, res, url, role) {
       dispatch(); return json(res, 200, { ok: true, total: r.order.total, completed: r.completed });
     }
     // owner: switch shop type, edit the catalog (price, unit, stock, voice aliases)
+    if (req.method === "POST" && url.pathname === "/api/shop/limits") { const b = JSON.parse((await body(req)).toString() || "{}"); const r = setLimits({ orderMin: Number(b.orderMin), payMin: Number(b.payMin), extMin: b.extMin == null ? null : Number(b.extMin) }); return json(res, r.error ? 409 : 200, r); }
+    if (req.method === "POST" && url.pathname === "/api/shop/pay-when") { const r = setPayWhen(JSON.parse((await body(req)).toString()).payWhen); if (r.error) return json(res, 409, r); dispatch(); emit("menu"); return json(res, 200, { profile: profileView(), menu: menuView() }); }
     if (req.method === "POST" && url.pathname === "/api/shop") { const r = setShop(JSON.parse((await body(req)).toString()).profile); if (r.error) return json(res, 409, r); dispatch(); emit("menu"); return json(res, 200, { profile: profileView(), menu: menuView() }); }
     if (req.method === "POST" && url.pathname === "/api/catalog") { const r = setCatalog(JSON.parse((await body(req)).toString()).items); if (r.error) return json(res, 400, r); emit("menu"); return json(res, 200, { menu: menuView() }); }
 
@@ -203,7 +205,7 @@ async function app(req, res, url, role) {
 
     // owner: this shop's code (to pair more devices), plan limits and today's usage
     if (url.pathname === "/api/phone/sms") return json(res, 200, { provider: smsProvider(), messages: recentSms(menu.shop) });
-    if (url.pathname === "/api/shop-info") { const meta = isMulti() ? getShop(cur().id) : null; return json(res, 200, { name: menu.shop, code: meta?.code || null, multi: isMulti(), phone: phoneInfo(meta?.code), usage: usageView(cur()) }); }
+    if (url.pathname === "/api/shop-info") { const meta = isMulti() ? getShop(cur().id) : null; return json(res, 200, { name: menu.shop, code: meta?.code || null, multi: isMulti(), limits: getLimits(), selfPath: isMulti() ? (meta?.code ? `/order/${meta.code}` : null) : "/order/-", phone: phoneInfo(meta?.code), usage: usageView(cur()) }); }
     return json(res, 404, { error: "not found" });
   } catch (e) {
     if (e.invalidAudio) return json(res, 400, { error: e.message });
@@ -269,11 +271,49 @@ async function payRoute(req, res, p) {
     const action = email ? `<img src="${qr}" alt="UPI QR" style="width:100%;border-radius:12px;background:#fff"><p class="mut" id="msg">Scan with any UPI app. This page updates when your payment arrives.</p>`
       : card ? `<button id="pay">Pay ₹${o.total}</button><p class="mut" id="msg"></p>${info.test ? `<div class="demo">Test mode: Razorpay simulates the payment. No money is charged.</div>` : ""}<script src="https://checkout.razorpay.com/v1/checkout.js"></script>`
       : `<button id="pay">Pay ₹${o.total}</button><p class="mut" id="msg"></p><div class="demo">Demo checkout: this simulates a payment. No money is charged.</div>`;
-    const script = card ? `<script>${confirmJs}const pb=document.getElementById("pay");pb.onclick=function(){pb.disabled=true;msg.textContent="";const i=${JSON.stringify(info)};const rz=new Razorpay({key:i.key,order_id:i.order,amount:i.amount,currency:"INR",name:i.name,description:"Order #${o.number}",theme:{color:"#00baf2"},handler:function(){confirmPay(pb)},modal:{ondismiss:function(){pb.disabled=false}}});rz.on("payment.failed",function(e){msg.textContent=(e.error&&e.error.description)||"Payment failed";pb.disabled=false});rz.open()};</script>`
+    const script = card ? `<script>${confirmJs}const pb=document.getElementById("pay");pb.onclick=function(){pb.disabled=true;msg.textContent="";const i=${JSON.stringify(info)};const rz=new Razorpay({key:i.key,order_id:i.order,amount:i.amount,currency:"INR",name:i.name,description:"Order #${o.number}",timeout:${Math.max(60, Math.round(Math.max(0, (o.createdAt + getLimits().payMin * 60e3 - Date.now()) / 1000)))},theme:{color:"#00baf2"},handler:function(){confirmPay(pb)},modal:{ondismiss:function(){pb.disabled=false}}});rz.on("payment.failed",function(e){msg.textContent=(e.error&&e.error.description)||"Payment failed";pb.disabled=false});rz.open()};</script>`
       : `<script>${confirmJs}const pb=document.getElementById("pay");if(pb)pb.onclick=function(){this.disabled=true;msg.textContent="Processing…";confirmPay(this)};</script>${email ? `<script>setInterval(async()=>{try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok)document.querySelector(".card").innerHTML=${JSON.stringify(done)}}catch(e){}},4000)</script>` : ""}`;
-    return payPage(res, 200, `<h1>${esc(menu.shop)}</h1><p class="mut">Order #${o.number}${when ? ` · pickup ${esc(when)}` : ""}</p>${items}<div class="tot">₹${o.total}</div>
+    const leftMs = o.createdAt + getLimits().payMin * 60e3 - Date.now(), clock = !email && o.source === "self" ? `<p class="mut" id="left"></p><script>(function(){var end=Date.now()+${Math.max(0, leftMs)},el=document.getElementById("left");function t(){var s=Math.max(0,Math.round((end-Date.now())/1000));el.textContent=s>0?"Pay within "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0"):"Time is up. Ask for a new order.";}t();setInterval(t,1000)})()</script>` : "";
+    return payPage(res, 200, `<h1>${esc(menu.shop)}</h1><p class="mut">Order #${o.number}${when ? ` · pickup ${esc(when)}` : ""}</p>${items}<div class="tot">₹${o.total}</div>${clock}
 ${action}
 ${script}`);
+  });
+}
+// ---- customer self-order page: no login. The page opens at /order/<shop code>; the signed session stamp starts the "time to order" clock.
+const selfHits = new Map();
+const speakHits = new Map();
+const speakAllowed = (ip) => { const now = Date.now(), a = (speakHits.get(ip) || []).filter((t) => now - t < 36e5); if (a.length >= 40) return false; a.push(now); speakHits.set(ip, a); return true; };
+const selfAllowed = (ip) => { const now = Date.now(), a = (selfHits.get(ip) || []).filter((t) => now - t < 36e5); if (a.length >= (+process.env.SELF_ORDERS_PER_HOUR || 20)) return false; a.push(now); selfHits.set(ip, a); return true; };
+async function selfRoute(req, res, p) {
+  const m = p.match(/^\/api\/self\/([^/]+)(\/checkout|\/extend|\/speak)?$/); if (!m) return json(res, 404, { error: "not found" });
+  const t = shopTenant(decodeURIComponent(m[1]).toUpperCase()); if (!t) return json(res, 404, { error: "This shop code is not valid." });
+  return await runIn(t, async () => {
+    const L = getLimits();
+    if (!m[2]) {                                                                               // GET: the menu and a fresh ordering session
+      if (req.method !== "GET") return json(res, 405, { error: "use GET" });
+      const items = menu.items.map((i) => ({ id: i.id, name: i.name, price: i.price, unit: i.unit, step: i.step, soldOut: isOut(i.id) }));
+      return json(res, 200, { shop: menu.shop, items, payWhen: menu.payWhen, payOnline: menu.payWhen !== "after", orderMin: L.orderMin, payMin: L.payMin, extMin: L.extMin, session: selfToken(t.id), now: Date.now() });
+    }
+    if (req.method !== "POST") return json(res, 405, { error: "use POST" });
+    const b = JSON.parse((await body(req)).toString() || "{}");
+    if (m[2] === "/speak") {                                                                  // fixed phrases only, spoken in the customer's language (cached speech; falls back to the phone's own voice)
+      if (!speakAllowed(clientIp(req))) return json(res, 429, { error: "Too many requests." });
+      const P = say(b.lang), text = b.key === "final" ? P.selfFinal(menu.shop) : b.key === "timeup" ? P.selfTimeUp(menu.shop, L.extMin) : null;
+      return text ? json(res, 200, { text, audio: await speak(text, b.lang) }) : json(res, 400, { error: "unknown phrase" });
+    }
+    const s = verifySelf(b.session);
+    if (!s || s.shop !== t.id) return json(res, 400, { error: "Please start again.", restart: true });
+    if (m[2] === "/extend") {                                                                 // "yes, I will finish": one short extension, once
+      const used = Date.now() - s.at; if (s.ext) return json(res, 409, { error: "The extra time was already used.", final: true });
+      if (used < L.orderMin * 60e3 - 15e3 || used > (L.orderMin + 5) * 60e3) return json(res, 409, { error: "Extra time is only for when your time is up.", restart: used > L.orderMin * 60e3 });
+      return json(res, 200, { session: selfToken(t.id, s.at, 1), extMin: L.extMin });
+    }
+    const took = Date.now() - s.at, allow = (L.orderMin + (s.ext ? L.extMin : 0)) * 60e3; if (took > allow + 5000) return json(res, 410, { error: "Time's up. Please start again.", restart: true });
+    if (!selfAllowed(clientIp(req))) return json(res, 429, { error: "Too many orders from this device. Try again later." });
+    if (orders.filter((o) => o.source === "self" && o.status === "awaiting_payment").length >= 40) return json(res, 429, { error: "The shop is very busy. Please try again in a minute." });
+    let o; try { o = createOrder(b.cart, replyLang(b.lang), "", { source: "self", orderMs: took }); } catch (e) { return json(res, 409, { error: e.message }); }
+    if (menu.payWhen === "after") { dispatch(); emit("order", { order: view(o), text: slipText(o) }); return json(res, 200, { number: o.number, pin: o.pin, total: o.total, payLater: true }); }
+    return json(res, 200, { number: o.number, pin: o.pin, total: o.total, payUrl: `/pay/${payToken(t.id, o.id)}` });
   });
 }
 async function gateway(req, res) {
@@ -284,6 +324,7 @@ async function gateway(req, res) {
     if (p === "/api/mode") return json(res, 200, { multi: isMulti(), types: Object.values(profiles).map((x) => ({ id: x.id, label: x.label })), demo: demoOn() ? { code: DEMO.code, pin: DEMO.pin } : null });
     if (p.startsWith("/phone/")) return await handlePhoneTool(req, res, voiceHooks);
     if (p.startsWith("/pay/")) return await payRoute(req, res, p);
+    if (p.startsWith("/api/self/")) return await selfRoute(req, res, p);
     if (p.startsWith("/wa/")) return await handleWhatsApp(req, res, { ...voiceHooks, tenantFor: shopTenant });   // not limited by the phone-order settings
     if (!p.startsWith("/api/")) return await serveStatic(res, p);
     let tenant, role = "owner";

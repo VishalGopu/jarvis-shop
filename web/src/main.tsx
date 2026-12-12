@@ -10,6 +10,7 @@ import { Counter } from "./pages/Counter";
 import { Kitchen } from "./pages/Kitchen";
 import { Owner } from "./pages/Owner";
 import { Admin } from "./pages/Admin";
+import { SelfOrder } from "./pages/SelfOrder";
 
 setServer(false);
 // installable web app (browsers only allow this over HTTPS or on localhost)
@@ -25,6 +26,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/kitchen" element={<Kitchen />} />
           <Route path="/owner" element={<Owner />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/order/:code" element={<SelfOrder />} />
           <Route path="*" element={<Onboarding />} />
         </Routes>
       </DialogHost>

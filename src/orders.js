@@ -11,13 +11,14 @@ export const tenants = new Map();                            // id -> loaded sho
 function activate(t, id) {                                    // the shop's active profile: catalog + fulfilment mode (kitchen | pack | instant) + payment timing (before | after) + vocabulary
   const p = profiles[id]; for (const k of Object.keys(t.menu)) delete t.menu[k];
   Object.assign(t.menu, structuredClone(p), { items: structuredClone(t.catalogs[id] || p.items) }); if (t.name) t.menu.shop = t.name;
+  if (t.payWhen && p.fulfil !== "instant") t.menu.payWhen = t.payWhen;     // the owner's own choice beats the shop type's default
   t.byId = Object.fromEntries(t.menu.items.map((i) => [i.id, i]));
 }
 export function loadTenant(id, meta = {}) {
   let t = tenants.get(id); if (t) { t.lastUsed = Date.now(); if (meta.plan) t.plan = meta.plan; return t; }
   const saved = loadState(id) || {};
   t = { id, plan: meta.plan || {}, name: meta.name || saved.name || null, orders: saved.orders || [], soldOut: new Set(saved.soldOut || []), kitchen: { mode: "station", chefs: [], ...(saved.kitchen || {}) }, menu: {}, byId: {},
-    catalogs: saved.catalog || {}, seq: 100, timer: null, hooks: { ready: null }, usage: saved.usage || {}, clients: new Set(), lastUsed: Date.now() };   // clients (live SSE) is runtime only
+    catalogs: saved.catalog || {}, payWhen: ["before", "after"].includes(saved.payWhen) ? saved.payWhen : null, limits: { orderMin: 5, payMin: 10, extMin: 2, ...(saved.limits || {}) }, seq: 100, timer: null, hooks: { ready: null }, usage: saved.usage || {}, clients: new Set(), lastUsed: Date.now() };   // clients (live SSE) is runtime only
   t.seq = t.orders.reduce((m, o) => Math.max(m, o.number), 100);
   activate(t, profiles[saved.shop] ? saved.shop : profiles[meta.profile] ? meta.profile : profiles[process.env.SHOP] ? process.env.SHOP : "canteen");
   if (t.menu.fulfil === "pack") t.kitchen.mode = "order";   // a picker takes whole slips
@@ -34,7 +35,7 @@ const byId = proxyOf(() => cur().byId);
 export const itemById = (id) => cur().byId[id];
 export const isOut = (id) => soldOut.has(id) || (byId[id]?.stock != null && byId[id].stock <= 0);
 
-export function flushTenant(t) { clearTimeout(t.timer); saveState(t.id, { orders: t.orders, soldOut: [...t.soldOut], kitchen: t.kitchen, shop: t.menu.id, name: t.name, catalog: { ...t.catalogs, [t.menu.id]: t.menu.items }, usage: t.usage }); }
+export function flushTenant(t) { clearTimeout(t.timer); saveState(t.id, { orders: t.orders, soldOut: [...t.soldOut], kitchen: t.kitchen, shop: t.menu.id, payWhen: t.payWhen || null, limits: t.limits, name: t.name, catalog: { ...t.catalogs, [t.menu.id]: t.menu.items }, usage: t.usage }); }
 export const flush = () => flushTenant(cur());
 export const flushAll = () => { for (const t of tenants.values()) flushTenant(t); };
 export function unloadTenant(id) { const t = tenants.get(id); if (!t) return; flushTenant(t); tenants.delete(id); }
@@ -51,7 +52,7 @@ export function priceCart(rawItems) {
   return { lines, total: lines.reduce((s, l) => s + l.amount, 0) };
 }
 export const startWork = (o, at = Date.now()) => { o.status = "cooking"; o.startedAt = at; };
-export function createOrder(cart, lang = "en-IN", table = "") {
+export function createOrder(cart, lang = "en-IN", table = "", extra = {}) {
   const { lines, total } = priceCart(cart);
   if (!lines.length) throw new Error("empty cart");
   const gone = lines.filter((l) => isOut(l.id)).map((l) => l.name);
@@ -59,13 +60,13 @@ export function createOrder(cart, lang = "en-IN", table = "") {
   const short = lines.find((l) => byId[l.id].stock != null && l.qty > byId[l.id].stock); if (short) throw new Error(`only ${byId[short.id].stock} ${byId[short.id].unit || ""} ${short.name} left`.replace(/\s+/g, " "));
   lines.forEach((l) => { const m = byId[l.id]; if (m.stock != null) m.stock = r2(m.stock - l.qty); });   // reserve stock for this order
   const num = ++cur().seq;
-  const o = { id: `ORD${num}`, number: num, pin: String(1000 + Math.floor(Math.random() * 9000)), shop: menu.id, lines, total, lang, status: "awaiting_payment", createdAt: Date.now(), startedAt: null, paidAt: null, readyAt: null, deliveredAt: null, ...(table ? { table: String(table).slice(0, 8) } : {}) };
+  const o = { id: `ORD${num}`, number: num, pin: String(1000 + Math.floor(Math.random() * 9000)), shop: menu.id, lines, total, lang, status: "awaiting_payment", createdAt: Date.now(), startedAt: null, paidAt: null, readyAt: null, deliveredAt: null, ...(table ? { table: String(table).slice(0, 8) } : {}), ...extra };
   if (menu.payWhen === "after") startWork(o);               // restaurant / kirana: the slip goes to the team now, the customer pays at the end
   orders.push(o); persist(); return o;
 }
 // pay-first shops: payment confirmed -> work starts (or, with no kitchen, the order is simply handed over)
 export function markPaid(o) {
-  if (o.status !== "awaiting_payment") return o; o.paidAt = Date.now();
+  if (o.status !== "awaiting_payment") return o; o.paidAt = Date.now(); o.payMs = o.paidAt - o.createdAt;     // how long the customer took to pay
   if (menu.fulfil === "instant") { o.status = "delivered"; o.startedAt = o.readyAt = o.deliveredAt = o.paidAt; } else startWork(o, o.paidAt);
   persist(); return o;
 }
@@ -84,10 +85,28 @@ export function setShop(id) {
   if (!profiles[id]) return { error: "unknown shop type" };
   if (id === menu.id) return { ok: true };
   if (orders.some((o) => live(o.status))) return { error: "finish or cancel the open orders first" };
-  const t = cur(); t.catalogs[menu.id] = menu.items; activate(t, id);
+  const t = cur(); t.catalogs[menu.id] = menu.items; t.payWhen = null; activate(t, id);   // a new shop type starts from its own payment timing
   kitchenState.chefs.forEach((c) => { c.skills = c.skills.filter((d) => byId[d]); c.also = (c.also || []).filter((d) => byId[d]); });
   if (menu.fulfil === "pack") kitchenState.mode = "order";
   persist(); return { ok: true };
+}
+export const getLimits = () => ({ ...cur().limits });
+/** The owner-set time limits, in minutes: how long a customer may take to place an order, one short extension if they ask for it, and how long to pay. */
+export function setLimits({ orderMin, payMin, extMin }) {
+  const ok = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  if (extMin == null || Number.isNaN(extMin)) extMin = cur().limits.extMin ?? 2;
+  if (!ok(orderMin, 1, 30)) return { error: "time to order must be 1 to 30 minutes" };
+  if (!ok(payMin, 1, 60)) return { error: "time to pay must be 1 to 60 minutes" };
+  if (!ok(extMin, 1, 5)) return { error: "extra time must be 1 to 5 minutes" };
+  cur().limits = { orderMin, payMin, extMin }; persist(); return { ok: true, limits: getLimits() };
+}
+/** Owner choice: "before" = the order is placed (kitchen starts) once the payment is confirmed; "after" = it starts now and the customer pays when it is ready. */
+export function setPayWhen(when) {
+  if (!["before", "after"].includes(when)) return { error: "choose before or after" };
+  if (menu.fulfil === "instant") return { error: "this shop type is always paid on the spot" };
+  if (when === menu.payWhen) return { ok: true };
+  if (orders.some((o) => live(o.status))) return { error: "finish or cancel the open orders first" };
+  const t = cur(); t.payWhen = when; menu.payWhen = when; persist(); return { ok: true };
 }
 const slug = (n) => String(n).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "item";
 export function setCatalog(list) {
@@ -140,10 +159,12 @@ export function parseKitchen(text) {
 }
 const restock = (o) => o.lines.forEach((l) => { const m = byId[l.id]; if (m?.stock != null && !l.unavailable) m.stock = r2(m.stock + l.qty); });
 // cancel: always while unpaid; in pay-after shops also while the team is still working on it
-/** Phone orders that were never paid free their stock after ttl. Returns the cancelled orders. */
+/** Orders the customer was meant to pay on their own phone (phone call, WhatsApp, self-order page) and never did: cancelled and the stock freed.
+ *  Phone and WhatsApp use PAY_TTL_MIN; the self-order page uses the owner's "time to pay" limit. Returns the cancelled orders. */
 export function expireUnpaidPhone(now = Date.now(), ttl = (Number(process.env.PAY_TTL_MIN) || 15) * 60e3) {
-  const gone = orders.filter((o) => ["phone", "whatsapp"].includes(o.source) && o.status === "awaiting_payment" && now - o.createdAt > ttl);
-  gone.forEach((o) => { o.status = "cancelled"; restock(o); }); if (gone.length) persist(); return gone;
+  const selfTtl = getLimits().payMin * 60e3;
+  const gone = orders.filter((o) => o.status === "awaiting_payment" && (["phone", "whatsapp"].includes(o.source) ? now - o.createdAt > ttl : o.source === "self" && now - o.createdAt > selfTtl));
+  gone.forEach((o) => { o.status = "cancelled"; o.expired = true; restock(o); }); if (gone.length) persist(); return gone;
 }
 /** True when this order is paid at the counter at pickup: every order in pay-after shops, and phone orders in any shop. */
 export const owesAtPickup = (o) => menu.payWhen === "after" || !!o.payLater;

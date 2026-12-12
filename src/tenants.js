@@ -55,6 +55,13 @@ const b64 = (x) => Buffer.from(x).toString("base64url"), mac = (p) => createHmac
 export const issue = (shopId, role, days = 30) => { const p = b64(JSON.stringify({ s: shopId, r: role, exp: Date.now() + days * 864e5 })); return p + "." + mac(p); };
 /** Signed, stateless link token for paying one order: no login needed, valid only for that shop + order. */
 export const payToken = (shopId, orderId) => { const p = b64(JSON.stringify({ s: shopId, o: orderId })); return p + "." + mac("pay." + p); };
+/** Signed start-of-ordering stamp for the self-order page: proves when this customer began, so the time limit cannot be dodged by the browser. */
+export const selfToken = (shopId, t = Date.now(), x = 0) => { const p = b64(JSON.stringify({ s: shopId, t, ...(x ? { x: 1 } : {}) })); return p + "." + mac("self." + p); };
+export function verifySelf(token) {
+  const [p, sig] = String(token || "").split("."); if (!p || !sig) return null;
+  const want = mac("self." + p); if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
+  try { const d = JSON.parse(Buffer.from(p, "base64url").toString()); return d.s && d.t ? { shop: d.s, at: d.t, ext: !!d.x } : null; } catch { return null; }
+}
 export function verifyPayToken(token) {
   const [p, sig] = String(token || "").split("."); if (!p || !sig) return null;
   const want = mac("pay." + p); if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
