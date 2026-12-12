@@ -12,6 +12,7 @@ import { Owner } from "./pages/Owner";
 import { Admin } from "./pages/Admin";
 import { SelfOrder } from "./pages/SelfOrder";
 import { Review } from "./pages/Review";
+import { Track } from "./pages/Track";
 
 setServer(false);
 // installable web app (browsers only allow this over HTTPS or on localhost)
@@ -33,6 +34,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/admin" element={<Admin />} />
           <Route path="/order/:code" element={<SelfOrder />} />
           <Route path="/review/:token" element={<Review />} />
+          <Route path="/track/:token" element={<Track />} />
           <Route path="*" element={<Onboarding />} />
         </Routes>
       </DialogHost>

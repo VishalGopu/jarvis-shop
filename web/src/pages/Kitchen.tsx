@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Shell, useEvents, useShell } from "../components/Shell";
 import { Sheet, useDialogs } from "../components/Sheet";
-import { Empty, Skeleton, Status, clockTime, mins } from "../components/ui";
+import { Empty, QueueChip, Skeleton, Status, clockTime, etaText, mins } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { MicButton } from "../components/MicButton";
 import { useTour } from "../lib/useTour";
 import { get, ls, post } from "../lib/api";
 import { beep, speakText } from "../lib/audio";
 import { fmtQty, lineText } from "../lib/units";
-import type { Chef, Dict, MenuItem, Order } from "../lib/types";
+import type { Chef, Dict, MenuItem, Order, Queue } from "../lib/types";
 
 export function Kitchen() {
   const [who, setWhoState] = useState<string | null>(ls.get("kwho") || null);
@@ -18,7 +18,7 @@ export function Kitchen() {
 
 function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string | null) => void }) {
   const { show, clear, setShop } = useShell(), { askText, confirm } = useDialogs();
-  const [orders, setOrders] = useState<Order[]>([]), [upcoming, setUpcoming] = useState<Order[]>([]), [chefs, setChefs] = useState<Chef[]>([]);
+  const [queue, setQueue] = useState<Queue | null>(null), [orders, setOrders] = useState<Order[]>([]), [upcoming, setUpcoming] = useState<Order[]>([]), [chefs, setChefs] = useState<Chef[]>([]);
   const [mode, setMode] = useState("station"), [menu, setMenu] = useState<MenuItem[]>([]), [fulfil, setFulfil] = useState("kitchen"), [W, setW] = useState<Dict>({});
   const [payAfter, setPayAfter] = useState(false), [loaded, setLoaded] = useState(false), [failed, setFailed] = useState(false), [heard, setHeard] = useState(""), [, tick] = useState(0);
   const [pass, setPass] = useState<Chef | null>(null);
@@ -29,7 +29,7 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
     try {
       const k = await get("/api/kitchen"); if (k.error) throw new Error(k.error);
       const cfg = await get("/api/config");
-      setOrders(k.orders); setUpcoming(k.upcoming || []); setChefs(k.chefs); setMode(k.mode); setFulfil(k.fulfil || "kitchen"); setW(k.words || {});
+      setOrders(k.orders); setQueue(k.queue || null); setUpcoming(k.upcoming || []); setChefs(k.chefs); setMode(k.mode); setFulfil(k.fulfil || "kitchen"); setW(k.words || {});
       setMenu(cfg.menu.items); setPayAfter(cfg.profile?.payWhen === "after"); setShop(cfg.menu.shop); setLoaded(true); setFailed(false);
     } catch (e) { show("Can't reach the shop: " + (e as Error).message); setFailed(true); }
   }, [setShop, show]);
@@ -63,20 +63,28 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
     setHeard(r.heard ? `Heard: “${r.heard}”` : "");
     if (body.audio) show([list(true) && "Ready: " + list(true), list(false) && "Partly done: " + list(false)].filter(Boolean).join(" · "), "success");
   }
-  async function deliver(number: number) {
-    const pin = await askText("Hand over order #" + number, "Customer's pickup code", "", { inputMode: "numeric", maxLength: "6" }); if (pin === null) return;
-    let r = await post("/api/deliver", { number, pin });
-    if (r.error && (await confirm("Wrong code", "Hand over order #" + number + " anyway?", "Hand over"))) r = await post("/api/deliver", { number, override: true });
-    show(r.delivered ? `Order #${number} handed over.` : r.error || "Not delivered", r.delivered ? "success" : "error"); load();
+  // Handing over always needs the customer's pickup code (shown on THEIR screen, never spoken). Lost code: only the owner's PIN overrides.
+  async function handOver(number: number, path: string, doneMsg: string, id?: string) {
+    const url = path.replace("{id}", id || "");
+    const pin = await askText("Order #" + number + ": pickup code", "Ask the customer to show the code on their phone", "", { inputMode: "numeric", maxLength: "6" }); if (pin === null) return;
+    let r = await post(url, { number, pin });
+    if (r.error && !/wrong pickup code/.test(r.error)) { show(r.error, "error"); return; }
+    if (r.error) {
+      show("That code does not match this order.", "error");
+      if (!(await confirm("Customer lost the code?", "Only the owner can hand this order over without it. Continue with the owner PIN?", "Use owner PIN"))) return;
+      const op = await askText("Owner PIN", "Owner PIN for order #" + number, "", { inputMode: "numeric", maxLength: "6" }); if (op === null) return;
+      r = await post(url, { number, override: true, ownerPin: op });
+    }
+    show(r.delivered || r.order ? doneMsg : r.error || "Not handed over", r.delivered || r.order ? "success" : "error"); load();
   }
-  async function cash(o: Order) {
-    const pin = await askText("Cash for order #" + o.number, "Customer's pickup code", "", { inputMode: "numeric", maxLength: "6" }); if (pin !== null) await act(`/api/order/${o.id}/cash`, { pin });
-  }
-  const taskText = (c: Chef) => (mode === "order" ? `Order ${c.task!.number}: ` : "") + c.task!.items.map((i: Dict) => lineText(i, true)).join(", ") + (mode === "order" ? "" : ` for order ${c.task!.number}`);
+  const deliver = (number: number) => handOver(number, "/api/deliver", `Order #${number} handed over.`);
+  const cash = (o: Order) => handOver(o.number, "/api/order/{id}/cash", `Cash received. Order #${o.number} handed over.`, o.id);
+  const taskOrders = (t: Dict) => ((t.numbers as number[] | undefined) || [t.number]).map((n) => "#" + n).join(" + ");   // a batch is one job for several orders
+  const taskText = (c: Chef) => (mode === "order" ? `Order ${c.task!.number}: ` : "") + c.task!.items.map((i: Dict) => lineText(i, true)).join(", ") + (mode === "order" ? "" : ` for order ${((c.task!.numbers as number[] | undefined) || [c.task!.number]).join(" and ")}`);
 
   const upcomingList = () => upcoming.length ? <>
-    <h3 className="label">📞 Upcoming phone orders</h3>
-    {upcoming.map((o) => <div key={o.id} className="card" style={{ flex: "none" }}><div className="row"><span className="grow title">#{o.number}</span><Status tone="info">Due {o.pickupAt ? clockTime(o.pickupAt) : "later"}</Status></div><p>{items(o.lines)}</p>{o.startAt && <p className="small muted">Starts at {clockTime(o.startAt)}; you'll be reminded.</p>}</div>)}
+    <h3 className="label">Booked for later</h3>
+    {upcoming.map((o) => <div key={o.id} className="card" style={{ flex: "none" }}><div className="row"><span className="grow title">{o.source === "phone" ? "📞 " : ""}#{o.number}</span><Status tone="info">Due {o.pickupAt ? clockTime(o.pickupAt) : "later"}</Status></div><p>{items(o.lines)}</p>{o.startAt && <p className="small muted">Starts at {clockTime(o.startAt)}; you'll be reminded.</p>}</div>)}
   </> : null;
 
   // `manage` adds the manager actions: tick single items, who is cooking what, and hand over finished orders
@@ -86,16 +94,18 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
     if (o.status === "cooking") action = <button className="btn success sm" onClick={() => ready({ number: o.number })}>Ready</button>;
     else if (manage) action = (payAfter || o.payLater) && !o.paidAt ? <><span className="muted">₹{o.total}</span><button className="btn secondary sm" onClick={() => cash(o)}>Cash received</button></> : <button className="btn secondary sm" onClick={() => deliver(o.number)}>Picked up</button>;
     return (
-      <div key={o.id} className="card" style={{ flex: "none" }}>
+      <div key={o.id} className={`card ${o.status === "cooking" && o.late ? "late-card" : ""}`} style={{ flex: "none" }}>
         <div className="row wrap"><span className="grow title">#{o.number}</span>
           {o.table && <Status>Table {o.table}</Status>}
+          {o.slot && o.pickupAt && <Status tone="info">Pickup {clockTime(o.pickupAt)}</Status>}
           {phone && <Status tone={o.status === "cooking" && (o.pickupAt || 0) < Date.now() ? "error" : "info"}>📞 Due {o.pickupAt ? clockTime(o.pickupAt) : "soon"}</Status>}
           {manage && !phone && since && <Status tone={o.status === "cooking" && mins(since) >= 10 ? "error" : ""}>{mins(since)} min</Status>}
+          {o.status === "cooking" && o.late && <Status tone="error">Late</Status>}{o.status === "cooking" && o.eta && !o.late && <Status tone="info">Ready {etaText(o.eta)}</Status>}
           {o.status === "ready" && <Status tone="success" icon="checkCircle">Ready</Status>}</div>
         {o.lines.map((l) => { const done = (l.done || 0) >= l.qty, w = l.chefId && chefName(l.chefId); return (
           <div key={l.id} className={`orderline ${manage && done ? "done" : ""} ${l.unavailable ? "muted" : ""}`}>
             <span>{manage && !done && l.done ? fmtQty(l.done, l.unit) + " of " : ""}{fmtQty(l.qty, l.unit)} {l.name}{l.note ? ` (${l.note})` : ""}{l.unavailable ? " (unavailable)" : ""} {manage && w && <Status>{w}</Status>}</span>
-            {manage && o.status === "cooking" && !done && <button className="iconbtn" aria-label={`Mark ${l.name} done`} onClick={() => ready({ number: o.number, lineId: l.id })}><Icon name="check" /></button>}
+            {o.status === "cooking" && !done && <button className="iconbtn" aria-label={`Mark ${l.name} done`} onClick={() => ready({ number: o.number, lineId: l.id })}><Icon name="check" /></button>}
           </div>); })}
         <div className="row wrap" style={{ justifyContent: "flex-end", marginTop: 8 }}>{action}</div>
       </div>
@@ -111,10 +121,10 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
     else {
       const t = me.task as Dict, kind = pack ? "Slip" : mode === "order" ? "Whole order" : "Your task";
       task = <div className="card navy task" style={{ flex: "none" }}>
-        <div className="row"><div className="grow"><div className="small muted">{kind}</div><div className="display">#{t.number}</div></div><Status tone="info">{mins(t.since)} min</Status></div>
+        <div className="row"><div className="grow"><div className="small muted">{kind}</div><div className="display">{taskOrders(t)}</div></div><Status tone="info">{mins(t.since)} min</Status></div>
         {t.table && <div className="muted">Table {t.table}</div>}
         <div className="items">{t.items.map((i: Dict) => { const total = i.total ?? i.qty, done = pack && i.done >= total; return (
-          <div key={i.id} className={`item ${done ? "done" : ""}`}><div className="grow title">{fmtQty(pack ? total : i.qty, i.unit)}  {i.name}{i.note && <div className="note">{i.note}</div>}{i.unavailable && <div className="note">Not available</div>}</div>
+          <div key={`${i.number}-${i.id}`} className={`item ${done ? "done" : ""}`}><div className="grow title">{fmtQty(pack ? total : i.qty, i.unit)}  {i.name}{(t.numbers as number[] | undefined)?.length! > 1 && <span className="small muted">  for #{i.number}</span>}{i.note && <div className="note">{i.note}</div>}{i.unavailable && <div className="note">Not available</div>}</div>
             {pack && !done && <><button className="btn success sm" onClick={() => act("/api/ready", { number: t.number, lineId: i.id })}>Got it</button><button className="btn secondary sm" onClick={() => act("/api/line/unavailable", { number: t.number, lineId: i.id })}>None</button></>}</div>); })}</div>
       </div>;
     }
@@ -133,7 +143,7 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
     main = <>
       <div className="row"><h2 className="grow title">{W.station || "Kitchen"}: all orders</h2><button className="btn tertiary sm" onClick={() => { setWho(null); clear(); setHeard(""); }}>Choose your name</button></div>
       {chefs.length > 0 && <div className="grid">{chefs.map((c) => <div key={c.id} className="card compact"><div className="row"><span className="grow label">{c.name}</span>{c.online ? <Status tone="success">On shift</Status> : <Status>Off</Status>}</div>
-        <p className="small muted">{c.task ? items((c.task as Dict).items) + " → #" + (c.task as Dict).number : "Idle"}{(c.queued || []).length ? " · next " + c.queued!.map((q) => "#" + q.number).join(", ") : ""}</p>
+        <p className="small muted">{c.task ? items((c.task as Dict).items) + " → " + taskOrders(c.task as Dict) : "Idle"}{(c.queued || []).length ? " · next " + c.queued!.map((q) => "#" + q.number).join(", ") : ""}</p>
         {c.task && <button className="btn tertiary sm" onClick={() => act(`/api/chefs/${c.id}/free`)}>Free up</button>}</div>)}</div>}
       <div><div className="small muted">Tap an item to mark it sold out</div><div className="row wrap">{menu.map((i) => <button key={i.id} className={`chip ${i.soldOut ? "off" : ""}`} onClick={() => act("/api/soldout", { id: i.id, soldOut: !i.soldOut })}>{i.name}{i.soldOut ? " · out" : ""}</button>)}</div></div>
       {upcomingList()}
@@ -150,7 +160,7 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
 
   return (
     <>
-      <main className="scroll stack" id="main">{main}</main>
+      <main className="scroll stack" id="main">{loaded && queue && queue.ahead > 0 && <div><QueueChip q={queue} /></div>}{main}</main>
       {heard && <p className="small muted center" id="heard" style={{ padding: "0 16px" }}>{heard}</p>}
       <div className={`dockrow ${me?.online ? "" : "hide"}`} id="chefDock"><MicButton className="md" onAudio={(audio) => complete({ audio })} onError={show} />
         <button className="btn success grow" disabled={!me?.task} onClick={() => complete({})}><Icon name="checkCircle" />{pack ? "All packed" : "Done"}</button></div>

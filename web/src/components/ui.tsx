@@ -44,3 +44,8 @@ export async function shareCode(shop: string, code: string): Promise<string | nu
   if (navigator.share) { try { await navigator.share({ text }); } catch { /* cancelled */ } return null; }
   return (await copyText(text)) ? "Invite copied." : "Sharing isn't available here. Shop code: " + code;
 }
+
+/** "about 8 to 12 min" for a ready-time range; "ready" at zero. */
+export const etaText = (e?: { lo: number; hi: number } | null) => (!e ? "" : e.hi <= 0 ? "any moment" : e.lo === e.hi ? `about ${e.lo} min` : `about ${e.lo} to ${e.hi} min`);
+export const QueueChip = ({ q }: { q?: { level: string; lo: number; hi: number; ahead: number } | null }) => !q ? null
+  : <Status tone={q.level === "quiet" ? "success" : q.level === "busy" ? "warning" : "error"}>{q.level === "quiet" ? "Quiet" : q.level === "busy" ? "Busy" : "Very busy"}{q.hi > 0 ? `: new orders ${etaText(q)}` : ""}{q.ahead ? ` · ${q.ahead} in progress` : ""}</Status>;

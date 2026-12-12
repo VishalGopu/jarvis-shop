@@ -10,6 +10,6 @@ const api = process.env.API_URL || "http://localhost:3000";
 export default defineConfig({
   plugins: [react()],
   define: { __APP_VERSION__: JSON.stringify(version) },
-  server: { port: 5173, proxy: { "/api": api, "/pay": api, "/phone": api, "/review": api } },
+  server: { port: 5173, proxy: { "/api": api, "/pay": api, "/phone": api, "/review": api, "/track": api } },
   build: { outDir: "dist", sourcemap: false },
 });

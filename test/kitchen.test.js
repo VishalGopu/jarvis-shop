@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "chitragupta-test-"));       // never touch real data
-const { createOrder, markPaid, hooks, flush } = await import("../src/orders.js");
+const { createOrder, markPaid, hooks, flush, setLimits } = await import("../src/orders.js");
 const K = await import("../src/kitchen.js");
 const ready = []; hooks.ready = (o) => ready.push(o.number);
 const pay = (cart, age = 0) => { const o = createOrder(cart); markPaid(o); o.paidAt -= age; return o; };
 
+setLimits({ queue: "fifo" });   // this file checks who does the work, served first come, first served; the smart order is in schedule.test.js
 // --- station mode: A owns dosa, B owns chai+samosa
 K.setKitchen({ mode: "station", chefs: [{ name: "A", skills: ["masala_dosa"] }, { name: "B", skills: ["chai", "samosa"] }] });
 const [A, B] = K.kitchenView().chefs.map((c) => c.id);

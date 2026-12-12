@@ -2,6 +2,7 @@
 // and a rules-based answerer (used when no language model is reachable). All numbers come from here, never from a model.
 import { orders, menu, soldOut, isOut } from "./orders.js";
 import { fmtQty } from "./units.js";
+import { etaStats } from "./eta.js";
 const Tm = (o) => o.startedAt || o.paidAt;       // when the work began (pay-first: payment; pay-after: order taken)
 
 const DAY = 86400000;
@@ -58,7 +59,7 @@ export function facts(now = Date.now()) {
   const stock = menu.items.filter((i) => i.stock != null).map((i) => { const perDay = (wq[i.id] || 0) / 7; return { name: i.name, unit: i.unit, stock: i.stock, perDay: r1(perDay), daysLeft: perDay > 0 ? r1(i.stock / perDay) : null }; }).sort((a, b) => (a.daysLeft ?? 99) - (b.daysLeft ?? 99));
   return {
     shop: menu.shop, kind: menu.kindLabel, fulfil: menu.fulfil, generatedAt: now, stock,
-    today: { orders: A.orders, revenue: A.revenue, avgOrder: A.orders ? Math.round(A.revenue / A.orders) : 0, avgWaitMin: r1(avg(today.filter((o) => o.readyAt).map((o) => (o.readyAt - Tm(o)) / 60000))), timing: timing(today), top: A.items.slice(0, 3).map(({ name, qty }) => ({ name, qty })), cancelled: orders.filter((o) => o.status === "cancelled" && o.createdAt >= t0 && (o.shop || "canteen") === menu.id).length },
+    today: { orders: A.orders, revenue: A.revenue, avgOrder: A.orders ? Math.round(A.revenue / A.orders) : 0, avgWaitMin: r1(avg(today.filter((o) => o.readyAt).map((o) => (o.readyAt - Tm(o)) / 60000))), timing: timing(today), eta: etaStats(today), top: A.items.slice(0, 3).map(({ name, qty }) => ({ name, qty })), cancelled: orders.filter((o) => o.status === "cancelled" && o.createdAt >= t0 && (o.shop || "canteen") === menu.id).length },
     yesterday: { orders: Y.orders, revenue: Y.revenue, ordersByNow: YS.orders, revenueByNow: YS.revenue },
     week: { orders: W.orders, revenue: W.revenue, perDay, top: W.items.slice(0, 3).map(({ name, qty, revenue }) => ({ name, qty, revenue })), slow, peakHour, hourly },
     tomorrow: { prep, basis: sameDays.length ? "same weekday" : "7-day average" },

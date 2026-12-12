@@ -56,7 +56,7 @@ try {
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "chitragupta-self2-"));
 const O = await import("../src/orders.js"); const { menu, createOrder, expireUnpaidPhone, setLimits, getLimits } = O;
 const m = menu.items.find((i) => i.price && i.stock != null) || menu.items.find((i) => i.price); const before = m.stock;
-O.setLimits({ orderMin: 5, payMin: 4 }); assert.deepEqual(getLimits(), { orderMin: 5, payMin: 4, extMin: 2 });
+O.setLimits({ orderMin: 5, payMin: 4 }); assert.deepEqual(getLimits(), { orderMin: 5, payMin: 4, extMin: 2, maxWaitMin: 0, workers: 1, queue: "smart", capMin: 0, slotMin: 0, slotCap: 5 });
 const a = createOrder([{ id: m.id, qty: 1 }], "en-IN", "", { source: "self", orderMs: 20000 }), c = createOrder([{ id: m.id, qty: 1 }], "en-IN");
 assert.equal(expireUnpaidPhone(a.createdAt + 3 * 60e3).length, 0, "still inside the pay limit");
 const gone = expireUnpaidPhone(a.createdAt + 5 * 60e3); assert.equal(gone.length, 1); assert.equal(a.status, "cancelled"); assert.equal(a.expired, true);

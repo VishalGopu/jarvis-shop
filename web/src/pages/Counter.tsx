@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Shell, useEvents, useShell } from "../components/Shell";
 import { Sheet, useDialogs } from "../components/Sheet";
-import { Art, Status } from "../components/ui";
+import { Art, QueueChip, Status, etaText } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { MicButton } from "../components/MicButton";
 import { useTour } from "../lib/useTour";
 import { base, get, post } from "../lib/api";
 import { say, speakText } from "../lib/audio";
 import { fmtQty, unitPrice } from "../lib/units";
-import type { CartItem, Config, Dict, Line, MenuItem, Order } from "../lib/types";
+import type { CartItem, Config, Dict, Eta, Line, MenuItem, Order, Queue } from "../lib/types";
 
 type Modal =
   | { k: "sent"; order: Order; pin?: string }
-  | { k: "pay"; order: Order; qr: string; billing: boolean; payUrl?: string }
+  | { k: "pay"; order: Order; qr: string; billing: boolean; payUrl?: string; estimate?: Eta | null }
   | { k: "handover"; order: Order };
 
 const ORDER_STATE: Record<string, [string, string, string?]> = { ready: ["Ready: collect at the counter", "success", "checkCircle"], delivered: ["Collected", "success", "checkCircle"], scheduled: ["Booked for later", "info"] };
@@ -27,7 +27,7 @@ function CounterBody() {
   const [ready, setReady] = useState<Order[]>([]), [modal, setModal] = useState<Modal | null>(null), [checkingOut, setCheckingOut] = useState(false);
   const [table, setTable] = useState(""), [textOpen, setTextOpen] = useState(false), [text, setText] = useState("");
   const scrollRef = useRef<HTMLElement>(null), anchor = useRef<{ id: string; top: number } | null>(null);
-  const after = cfg.profile?.payWhen === "after";
+  const after = cfg.profile?.payWhen === "after", [queue, setQueue] = useState<Queue | null>(null);
   const item = useCallback((id: string) => cfg.menu.items.find((x) => x.id === id), [cfg]);
 
   // cart: prices always come from the menu the server sent
@@ -39,7 +39,7 @@ function CounterBody() {
     catch { show(`Can't reach the shop at ${base() || location.origin}. Use the switcher (top right) to change the server.`); }
   }, [setShop, show]);
   const [loaded, setLoaded] = useState(false);
-  const loadReady = useCallback(async () => { try { const k = await get("/api/kitchen"); setReady(k.orders.filter((o: Order) => o.status === "ready")); } catch { /* keep the last list */ } }, []);
+  const loadReady = useCallback(async () => { try { const k = await get("/api/kitchen"); setQueue(k.queue || null); setReady(k.orders.filter((o: Order) => o.status === "ready")); } catch { /* keep the last list */ } }, []);
   useEffect(() => { loadCfg(); loadReady(); }, [loadCfg, loadReady]);
   useTour("counter", [
     { title: "Take an order", body: "Hold the mic and say it the way a customer would, like “two dosas and a coffee”.", sel: "#mic" },
@@ -90,7 +90,7 @@ function CounterBody() {
     setCheckingOut(true);
     try {
       const r = await post("/api/checkout", { cart: c, lang: l, table }); if (r.error) return show(r.error);
-      if (!r.payLater) return setModal({ k: "pay", order: r.order, qr: r.qr, payUrl: r.payUrl, billing: false });
+      if (!r.payLater) return setModal({ k: "pay", order: r.order, qr: r.qr, payUrl: r.payUrl, estimate: r.estimate, billing: false });
       reset(); setModal({ k: "sent", order: r.order, pin: r.pin });   // pay-after shop: the slip is already with the team
     } catch { show("Can't reach the shop."); }
     finally { setCheckingOut(false); }
@@ -124,6 +124,7 @@ function CounterBody() {
           {reply && <div className="bubble">{heard && <div className="small">“{heard}”</div>}<div>{reply}</div></div>}
           <div className="stack cartInline">{cartLines}</div>
           {!lines.length && !reply && <Hint first={cfg.menu.items[0]} />}
+          {queue && queue.ahead > 0 && <div style={{ marginBottom: 8 }}><QueueChip q={queue} /></div>}
           <Menu items={cfg.menu.items} cart={cart} onAdd={addDish} />
         </main>
       </section>
@@ -193,7 +194,7 @@ function SentSheet({ order, pin, onClose }: { order: Order; pin?: string; onClos
 }
 
 // QR sheet for a new order (billing = false) or for the final bill of a ready order (billing = true)
-function PaymentSheet({ order, qr, payUrl, billing, mock, payMode, lang, onClose, onPaid, onCancel, onDismiss }: { order: Order; qr: string; payUrl?: string; billing: boolean; mock: boolean; payMode?: string; lang: string; onClose: () => void; onPaid: () => void; onCancel: (emptyCart: boolean) => void; onDismiss: () => void }) {
+function PaymentSheet({ order, qr, payUrl, estimate, billing, mock, payMode, lang, onClose, onPaid, onCancel, onDismiss }: { order: Order; qr: string; payUrl?: string; estimate?: Eta | null; billing: boolean; mock: boolean; payMode?: string; lang: string; onClose: () => void; onPaid: () => void; onCancel: (emptyCart: boolean) => void; onDismiss: () => void }) {
   const [paid, setPaid] = useState<{ order: Order; pin?: string } | null>(null);
   const paidOnce = useRef(false), cb = useRef({ onClose, onPaid }); cb.current = { onClose, onPaid };
   useEffect(() => {
@@ -223,7 +224,7 @@ function PaymentSheet({ order, qr, payUrl, billing, mock, payMode, lang, onClose
   return (
     <Sheet onDismiss={onDismiss}>
       <div className="center-col"><h2 className="title">{billing ? `Final bill · order #${order.number}` : `Order #${order.number}`}</h2><div className="display">₹{order.total}</div>
-        <div className="qr"><img src={qr} alt="UPI QR code" /></div><Status tone="warning">Waiting for payment</Status><p className="small muted">{payUrl ? "Scan with the phone camera to open the payment page" : "Scan with any UPI app"}</p>
+        <div className="qr"><img src={qr} alt="UPI QR code" /></div><Status tone="warning">Waiting for payment</Status>{estimate && estimate.hi > 0 && !billing && <p className="small muted">Ready {etaText(estimate)} after payment</p>}<p className="small muted">{payUrl ? "Scan with the phone camera to open the payment page" : "Scan with any UPI app"}</p>
         {payUrl && <a className="btn secondary block" href={payUrl} target="_blank" rel="noreferrer">Open the payment page here</a>}
         {mock && <button className="btn secondary block" onClick={() => post(`/api/order/${order.id}/mock-pay`, {})}>Simulate payment (demo)</button>}
         {billing ? <button className="btn tertiary block" onClick={onClose}>Back</button> : <div className="row"><button className="btn secondary grow" onClick={() => onCancel(false)}>Edit order</button><button className="btn tertiary grow" onClick={() => onCancel(true)}>Cancel order</button></div>}</div>
@@ -233,14 +234,16 @@ function PaymentSheet({ order, qr, payUrl, billing, mock, payMode, lang, onClose
 
 // ready orders: bill (pay-after) and hand over
 function Handover({ order: o, after, onClose, onBill, onDone }: { order: Order; after: boolean; onClose: () => void; onBill: (o: Order, qr: string, payUrl?: string) => void; onDone: (m: string) => void }) {
-  const owes = (after || o.payLater) && !o.paidAt, oneTap = after || !!o.payLater;
-  const [code, setCode] = useState(""), [noCode, setNoCode] = useState(false), [err, setErr] = useState("");
-  const ok = noCode || code.length >= 3, pay = { pin: noCode ? undefined : code, override: noCode };
+  const owes = (after || o.payLater) && !o.paidAt;
+  const [code, setCode] = useState(""), [lost, setLost] = useState(false), [ownerPin, setOwnerPin] = useState(""), [err, setErr] = useState("");
+  const ok = lost ? ownerPin.length >= 4 : code.length >= 3, pay = lost ? { override: true, ownerPin } : { pin: code };
   async function run(fn: () => Promise<void>) { try { await fn(); } catch { setErr("Can't reach the shop."); } }
-  const codeField = <label className="field"><span>Pickup code (from customer)</span><input inputMode="numeric" maxLength={6} autoComplete="off" value={code} disabled={noCode} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>;
-  async function give(override: boolean) {
-    const r = await post("/api/deliver", { number: o.number, pin: override ? undefined : code, override });
-    if (!r.delivered) return setErr(r.error === "wrong pickup code" ? "Wrong pickup code" : r.error || "Not delivered");
+  const field = lost
+    ? <label className="field"><span>Owner PIN (customer lost the code)</span><input type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={ownerPin} onChange={(e) => setOwnerPin(e.target.value.replace(/\D/g, ""))} /></label>
+    : <label className="field"><span>Pickup code (customer shows it on their phone)</span><input inputMode="numeric" maxLength={6} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>;
+  async function give() {
+    const r = await post("/api/deliver", { number: o.number, ...pay });
+    if (!r.delivered) return setErr(r.error === "wrong pickup code" ? "That code does not match this order." : r.error || "Not delivered");
     onDone(`Order #${o.number} handed over.`);
   }
   return (
@@ -249,15 +252,14 @@ function Handover({ order: o, after, onClose, onBill, onDone }: { order: Order; 
         <div>{o.lines.map((l, i) => <div key={i}>{fmtQty(l.qty, l.unit)} {l.name}</div>)}</div>
         {err && <div className="banner error-tone" style={{ alignSelf: "stretch" }}><Icon name="error" /><span>{err}</span></div>}
         {owes ? (<>
-          <div className="display">₹{o.total} to collect</div>{codeField}
+          <div className="display">₹{o.total} to collect</div>{field}
           <button className="btn block" disabled={!ok} onClick={() => run(async () => { const r = await post(`/api/order/${o.id}/bill`, pay); r.error ? setErr(r.error) : onBill(r.order, r.qr, r.payUrl); })}>Show payment QR</button>
           <button className="btn secondary block" disabled={!ok} onClick={() => run(async () => { const r = await post(`/api/order/${o.id}/cash`, pay); r.error ? setErr(r.error) : onDone(`Cash received. Order #${o.number} handed over.`); })}>Cash received</button>
-          <button className="btn tertiary block" onClick={() => setNoCode((n) => !n)}>{noCode ? "Ask for the code instead" : "Customer has no code"}</button>
         </>) : (<>
-          <Status tone="success" icon="checkCircle">Paid</Status>
-          {oneTap ? <button className="btn success block" onClick={() => run(() => give(true))}>Handed over</button>
-            : (<>{codeField}<button className="btn success block" disabled={code.length < 3} onClick={() => run(() => give(false))}>Hand over</button><button className="btn tertiary block" onClick={() => run(() => give(true))}>Hand over without code</button></>)}
+          <Status tone="success" icon="checkCircle">Paid</Status>{field}
+          <button className="btn success block" disabled={!ok} onClick={() => run(give)}>Hand over</button>
         </>)}
+        <button className="btn tertiary block" onClick={() => { setLost((l) => !l); setErr(""); }}>{lost ? "Use the customer's code instead" : "Customer lost the code?"}</button>
       </div>
     </Sheet>
   );

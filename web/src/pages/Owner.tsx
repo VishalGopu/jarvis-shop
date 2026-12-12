@@ -57,17 +57,47 @@ async function save(show: (m: string) => void, url: string, body: unknown) {
 const Tile = ({ label, value, extra }: { label: string; value: ReactNode; extra?: ReactNode }) => <div className="card"><div className="display">{value}</div><div className="small muted">{label}</div>{extra && <div style={{ marginTop: 8 }}>{extra}</div>}</div>;
 const List = ({ title, rows }: { title: string; rows: [string, ReactNode, boolean?][] }) => <div className="card"><h3 className="label">{title}</h3>{rows.map(([a, b, late], i) => <div key={i} className={`orderline ${late ? "late" : ""}`}><span>{a}</span><span className="label">{b}</span></div>)}{!rows.length && <p className="muted">No data yet</p>}</div>;
 function SelfOrderCard({ info, onSaved }: { info: Dict; onSaved: () => void }) {
-  const { show } = useShell(), [orderMin, setO] = useState(String(info.limits?.orderMin ?? 5)), [payMin, setP] = useState(String(info.limits?.payMin ?? 10)), [extMin, setE] = useState(String(info.limits?.extMin ?? 2));
-  const link = info.selfPath ? location.origin + info.selfPath : "", o = Number(orderMin), p = Number(payMin), x = Number(extMin);
-  const ok = Number.isInteger(o) && o >= 1 && o <= 30 && Number.isInteger(p) && p >= 1 && p <= 60 && Number.isInteger(x) && x >= 1 && x <= 5, same = o === info.limits?.orderMin && p === info.limits?.payMin && x === info.limits?.extMin;
+  const { show } = useShell(), [orderMin, setO] = useState(String(info.limits?.orderMin ?? 5)), [payMin, setP] = useState(String(info.limits?.payMin ?? 10)), [extMin, setE] = useState(String(info.limits?.extMin ?? 2)), [maxWait, setM] = useState(String(info.limits?.maxWaitMin ?? 0)), [workers, setW] = useState(String(info.limits?.workers ?? 1));
+  const link = info.selfPath ? location.origin + info.selfPath : "", o = Number(orderMin), p = Number(payMin), x = Number(extMin), mw = Number(maxWait), wk = Number(workers);
+  const ok = Number.isInteger(o) && o >= 1 && o <= 30 && Number.isInteger(p) && p >= 1 && p <= 60 && Number.isInteger(x) && x >= 1 && x <= 5 && Number.isInteger(mw) && mw >= 0 && mw <= 180 && Number.isInteger(wk) && wk >= 1 && wk <= 20, same = o === info.limits?.orderMin && p === info.limits?.payMin && x === info.limits?.extMin && mw === (info.limits?.maxWaitMin ?? 0) && wk === (info.limits?.workers ?? 1);
   return <div className="card stack tight"><h3 className="label">Customer ordering</h3>
     {link ? <><p className="muted">Customers open this link (or scan its QR), pick items and pay on their own phone.</p><div className="small" style={{ wordBreak: "break-all" }}>{link}</div>
       <button className="btn secondary block" onClick={async () => show((await copyText(link)) ? "Link copied." : "Copy isn't available here. Link: " + link, "info")}><Icon name="copy" />Copy link</button></> : null}
     <div className="two"><label className="field"><span className="small muted">Time to order (min)</span><input type="number" inputMode="numeric" min={1} max={30} value={orderMin} onChange={(e) => setO(e.target.value)} /></label>
       <label className="field"><span className="small muted">Time to pay (min)</span><input type="number" inputMode="numeric" min={1} max={60} value={payMin} onChange={(e) => setP(e.target.value)} /></label>
       <label className="field"><span className="small muted">Extra time if asked (min)</span><input type="number" inputMode="numeric" min={1} max={5} value={extMin} onChange={(e) => setE(e.target.value)} /></label></div>
+    <h3 className="label" style={{ marginTop: 8 }}>When the kitchen is busy</h3>
+    <div className="two"><label className="field"><span className="small muted">Pause orders above (min wait, 0 = never)</span><input type="number" inputMode="numeric" min={0} max={180} value={maxWait} onChange={(e) => setM(e.target.value)} /></label>
+      <label className="field"><span className="small muted">Workers if nobody is signed in</span><input type="number" inputMode="numeric" min={1} max={20} value={workers} onChange={(e) => setW(e.target.value)} /></label></div>
+    <p className="small muted">Ready-time estimates use the time you set for each dish, how many people are working, and what is already waiting. They learn from how long orders really take. When the expected wait goes above the pause limit, customers see "kitchen is very busy" and can try again in a few minutes.</p>
     <p className="small muted">Time to order: how long a customer can keep choosing before placing the order. When it runs out, the page speaks to them in their language, asks them to contact the staff, and offers the extra time once; after that it stops and asks them to step aside. There is no limit on how many items or changes they make inside the time. Time to pay: how long they have to pay, then an unpaid order is cancelled and its stock freed.</p>
-    <button className="btn block" disabled={!ok || same} onClick={async () => { if (await save(show, "/api/shop/limits", { orderMin: o, payMin: p, extMin: x })) { show("Limits saved.", "success"); onSaved(); } }}>Save limits</button></div>;
+    <button className="btn block" disabled={!ok || same} onClick={async () => { if (await save(show, "/api/shop/limits", { orderMin: o, payMin: p, extMin: x, maxWaitMin: mw, workers: wk })) { show("Limits saved.", "success"); onSaved(); } }}>Save limits</button></div>;
+}
+// how the kitchen serves its queue, and timed pickup for places like a college canteen
+function QueueCard({ info, pack, onSaved }: { info: Dict; pack: boolean; onSaved: () => void }) {
+  const L = info.limits || {}, { show } = useShell();
+  const [queue, setQ] = useState<string>(L.queue || "smart"), [capMin, setC] = useState(String(L.capMin || "")), [slotMin, setS] = useState(String(L.slotMin ?? 0)), [slotCap, setN] = useState(String(L.slotCap ?? 5));
+  const cap = Number(capMin || 0), sm = Number(slotMin), sc = Number(slotCap), ok = Number.isInteger(cap) && cap >= 0 && cap <= 90 && Number.isInteger(sc) && sc >= 1 && sc <= 200;
+  const same = queue === L.queue && cap === L.capMin && sm === L.slotMin && sc === L.slotCap;
+  return <div className="card stack tight"><h3 className="label">{pack ? "Which slip is picked first" : "What the kitchen makes first"}</h3>
+    <div className="row wrap">{([["smart", "Quick orders can go ahead"], ["fifo", "First come, first served"]] as const).map(([k, t]) => <button key={k} className={`chip ${queue === k ? "on" : ""}`} aria-pressed={queue === k} onClick={() => setQ(k)}>{queue === k && <Icon name="check" />}{t}</button>)}</div>
+    {queue === "smart" && <><label className="field"><span className="small muted">No order waits behind quicker ones for more than (min)</span><input type="number" inputMode="numeric" min={0} max={90} placeholder="Usual for your shop" value={capMin} onChange={(e) => setC(e.target.value)} /></label></>}
+    <p className="small muted">{queue === "smart" ? (pack ? "A short slip can be packed before a long one that came just ahead of it." : "A quick order can be made before a big one that came just ahead of it. Within one order the longest dish starts first, and dishes you mark as made together are batched.") : "Orders are served strictly in the order they came in."} Late orders are shown first and in red.</p>
+    <h3 className="label" style={{ marginTop: 8 }}>Timed pickup</h3>
+    <div className="two"><label className="field"><span className="small muted">Pickup slots on the order page</span><select value={slotMin} onChange={(e) => setS(e.target.value)}>{[0, 10, 15, 20, 30, 60].map((m) => <option key={m} value={m}>{m ? `Every ${m} minutes` : "Off"}</option>)}</select></label>
+      {sm > 0 && <label className="field"><span className="small muted">Orders per slot</span><input type="number" inputMode="numeric" min={1} max={200} value={slotCap} onChange={(e) => setN(e.target.value)} /></label>}</div>
+    <p className="small muted">With slots on, customers can order now and choose when to collect. The {pack ? "picker" : "kitchen"} gets it just in time.</p>
+    <button className="btn block" disabled={!ok || same} onClick={async () => { if (await save(show, "/api/shop/limits", { orderMin: L.orderMin, payMin: L.payMin, queue, capMin: cap, slotMin: sm, slotCap: sc })) { show("Saved.", "success"); onSaved(); } }}>Save</button></div>;
+}
+function EstimateCard({ e }: { e?: Dict }) {
+  if (!e || (!e.n && !e.lateNow)) return null;
+  return <div className="card"><h3 className="label">Ready-time estimates today</h3>
+    {e.n > 0 && <><div className="orderline"><span>Predicted / actual (average)</span><span>{e.avgPred} / {e.avgActual} min</span></div>
+    <div className="orderline"><span>Within a quarter of the estimate</span><span>{e.within}% of {e.n} orders</span></div></>}
+    <div className={`orderline ${e.late ? "late" : ""}`}><span>Ran late</span><span>{e.late}</span></div>
+    {e.lateNow > 0 && <div className="orderline late"><span>Late right now</span><span>{e.lateNow}</span></div>}
+    {e.lateDishes?.length > 0 && <div className="orderline"><span>Behind the late orders</span><span style={{ textAlign: "right" }}>{e.lateDishes.map((d: Dict) => `${d.name} (${d.n})`).join(", ")}</span></div>}
+    {e.wide && <p className="small muted" style={{ marginTop: 8 }}>Estimates have been off lately, so customers are shown a wider range.</p>}</div>;
 }
 function FeedbackCard({ f }: { f?: Dict }) {
   if (!f || !f.n) return <div className="card"><h3 className="label">Customer feedback · last 7 days</h3><p className="muted">No reviews yet. Reviews are optional: customers get a "Rate your order" link and can leave one after they collect their order.</p></div>;
@@ -76,6 +106,15 @@ function FeedbackCard({ f }: { f?: Dict }) {
     <div className="orderline"><span>Quality</span><span>{f.avgQuality != null ? `${f.avgQuality} / 5 · ` : ""}{f.n} {f.n === 1 ? "review" : "reviews"}</span></div>
     <div className="orderline"><span>Quantity</span><span>{q.less || 0} too little · {q.ok || 0} just right · {q.more || 0} too much</span></div>
     {(f.recent || []).map((r: Dict) => <div key={r.number} className={`orderline ${(r.quality && r.quality <= 2) || r.quantity === "less" ? "late" : ""}`}><span>#{r.number}{r.quality ? ` · ${r.quality}★` : ""}{r.quantity ? ` · ${word(r.quantity)}` : ""}</span><span style={{ textAlign: "right" }}>{r.comment || ""}</span></div>)}</div>;
+}
+const hourSpan = (h: number) => { const n = (x: number) => x % 12 || 12, half = (x: number) => (x % 24 < 12 ? "AM" : "PM"); return `${n(h)}${half(h) === half(h + 1) ? "" : " " + half(h)}–${n(h + 1)} ${half(h + 1)}`; };
+function ForecastCard({ f, pack }: { f?: Dict | null; pack: boolean }) {
+  if (!f || !f.hours.length) return null;
+  const who = (n: number) => `${n} ${pack ? "picker" : "cook"}${n === 1 ? "" : "s"}`, worst = [...f.short].sort((a: Dict, b: Dict) => b.need - a.need)[0];
+  return <div className="card"><h3 className="label">Expected today</h3>
+    {worst && <p className="late" role="alert">Around {hourSpan(worst.hour)} expect about {worst.orders} orders. That needs {who(worst.need)}; you have {f.workers}. Plan for help before the wait grows.</p>}
+    {f.hours.map((h: Dict) => <div key={h.hour} className={`orderline ${h.need > f.workers ? "late" : ""}`}><span>{hourSpan(h.hour)}</span><span>about {h.orders} orders{h.need ? ` · ${who(h.need)}` : ""}</span></div>)}
+    <p className="small muted" style={{ marginTop: 8 }}>Based on {f.days} past {f.days === 1 ? "day" : "days"} ({f.basis}).</p></div>;
 }
 const dur = (sec: number | null | undefined) => sec == null ? "–" : sec < 90 ? `${sec}s` : `${Math.round(sec / 6) / 10} min`;
 function TimingCard({ t }: { t?: Dict }) {
@@ -90,9 +129,9 @@ const compare = (now: number, before?: number) => { if (!before) return null; co
 
 function Today({ pack, bump }: { pack: boolean; bump: number }) {
   const { show } = useShell();
-  const [lang, setLang] = useState(() => localStorage.getItem("olang") || "en-IN"), [facts, setFacts] = useState<Dict | null>(null), [brief, setBrief] = useState<Dict | null>(null);
+  const [lang, setLang] = useState(() => localStorage.getItem("olang") || "en-IN"), [facts, setFacts] = useState<Dict | null>(null), [brief, setBrief] = useState<Dict | null>(null), [ahead, setAhead] = useState<Dict | null>(null);
   const [hist, setHist] = useState<{ id: number; q: string; a: string | null }[]>([]), [qin, setQin] = useState("");
-  useEffect(() => { (async () => { try { setFacts((await get("/api/insights")).facts); } catch { show("Can't reach the shop at " + (base() || location.origin)); } })(); }, [bump, show]);
+  useEffect(() => { (async () => { try { const r = await get("/api/insights"); setFacts(r.facts); setAhead(r.forecast || null); } catch { show("Can't reach the shop at " + (base() || location.origin)); } })(); }, [bump, show]);
   useEffect(() => { (async () => { try { const b = await get("/api/briefing?lang=" + lang); if (b.error) throw new Error(b.error); setBrief(b); } catch { setBrief(null); } })(); }, [lang]);
   async function play() { try { const b = await get("/api/briefing?audio=1&lang=" + lang); say(b.audio, b.text, lang); } catch { show("Can't reach the shop."); } }
   async function ask(p: Dict) {
@@ -109,7 +148,9 @@ function Today({ pack, bump }: { pack: boolean; bump: number }) {
       <div className="stack" id="stats">{!f ? <Skeleton /> : <>
         <div className="two"><Tile label="Sales" value={"₹" + f.today.revenue} extra={compare(f.today.revenue, f.yesterday.revenueByNow)} /><Tile label="Orders" value={f.today.orders} extra={compare(f.today.orders, f.yesterday.ordersByNow)} />
           <Tile label="Average wait" value={f.today.avgWaitMin != null ? f.today.avgWaitMin + " min" : "–"} /><Tile label="Busiest hour" value={f.week.peakHour != null ? f.week.peakHour + ":00" : "–"} /></div>
+        <ForecastCard f={ahead} pack={pack} />
         <TimingCard t={f.today.timing} />
+        <EstimateCard e={f.today.eta} />
         <FeedbackCard f={f.feedback} />
         {f.today.top?.length > 0 && <List title="Top items today" rows={f.today.top.map((i: Dict) => [i.name, i.qty])} />}
       </>}</div>
@@ -140,7 +181,7 @@ function MenuTab({ items, pack, reload, setItems }: { items: MenuItem[]; pack: b
       {items.map((i) => (
         <div key={i.id} className="card compact row tap" role="button" tabIndex={0} style={{ flex: "none" }} onClick={() => setEdit(i)} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) setEdit(i); }}>
           <span className="thumb"><Art item={i} /></span>
-          <div className="grow"><div className="label">{i.name}</div><div className="small muted">₹{i.price} / {i.unit}{i.stock != null ? `  ·  ${fmtQty(i.stock, i.unit)} left` : ""}</div></div>
+          <div className="grow"><div className="label">{i.name}</div><div className="small muted">₹{i.price} / {i.unit}{i.stock != null ? `  ·  ${fmtQty(i.stock, i.unit)} left` : ""}{i.prepMin ? `  ·  ${i.prepMin} min` : ""}{i.batch ? `  ·  ${i.batch} at once` : ""}</div></div>
           <label className="center small muted" onClick={(e) => e.stopPropagation()}>
             <input type="checkbox" className="switch" checked={!i.soldOut} aria-label={`${i.name} available`} onChange={async (e) => { await save(show, "/api/soldout", { id: i.id, soldOut: !e.target.checked }); reload(); }} /><br />{i.soldOut ? "Sold out" : "Available"}</label>
         </div>
@@ -152,7 +193,7 @@ function MenuTab({ items, pack, reload, setItems }: { items: MenuItem[]; pack: b
 }
 function ItemSheet({ item, items, pack, onClose, onSaved }: { item: MenuItem | null; items: MenuItem[]; pack: boolean; onClose: () => void; onSaved: (m: MenuItem[]) => void }) {
   const { show } = useShell(), { confirm } = useDialogs(), unit0 = item?.unit || (pack ? "packet" : "plate"), units = UNITS.includes(unit0) ? UNITS : [unit0, ...UNITS];
-  const [f, setF] = useState({ name: item?.name ?? "", price: String(item?.price ?? ""), unit: unit0, step: String(item?.step ?? 1), stock: item?.stock == null ? "" : String(item.stock), aliases: (item?.aliases || []).join(", ") });
+  const [f, setF] = useState({ name: item?.name ?? "", price: String(item?.price ?? ""), unit: unit0, step: String(item?.step ?? 1), stock: item?.stock == null ? "" : String(item.stock), prepMin: item?.prepMin ? String(item.prepMin) : "", batch: item?.batch ? String(item.batch) : "", aliases: (item?.aliases || []).join(", ") });
   const set = (k: keyof typeof f, v: string) => setF((o) => ({ ...o, [k]: v }));
   async function put(next: MenuItem[]) { const r = await save(show, "/api/catalog", { items: next }); if (r) onSaved(r.menu.items); }
   const field = (k: keyof typeof f, label: string, attrs: Dict = {}) => <label className="field"><span>{label}</span><input value={f[k]} onChange={(e) => set(k, e.target.value)} {...attrs} /></label>;
@@ -160,12 +201,14 @@ function ItemSheet({ item, items, pack, onClose, onSaved }: { item: MenuItem | n
     <Sheet onDismiss={onClose}>
       <h2 className="title">{item ? "Edit item" : "New item"}</h2>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); const name = f.name.trim(); if (!name) return;
-        const next = { ...item, name, price: +f.price || 0, unit: f.unit, step: +f.step > 0 ? +f.step : 1, stock: f.stock === "" ? null : +f.stock, aliases: f.aliases.split(",").map((a) => a.trim()).filter(Boolean) } as MenuItem;
+        const next = { ...item, name, price: +f.price || 0, unit: f.unit, step: +f.step > 0 ? +f.step : 1, stock: f.stock === "" ? null : +f.stock, prepMin: +f.prepMin > 0 ? +f.prepMin : null, batch: +f.batch > 1 ? +f.batch : null, aliases: f.aliases.split(",").map((a) => a.trim()).filter(Boolean) } as MenuItem;
         put(item ? items.map((i) => (i.id === item.id ? next : i)) : [...items, next]); }}>
         {field("name", "Name", { required: true, maxLength: 40 })}
         <div className="row">{field("price", "Price ₹", { type: "number", min: 0, required: true })}
           <label className="field"><span>Unit</span><select value={f.unit} onChange={(e) => setF((o) => ({ ...o, unit: e.target.value, step: ["kg", "litre"].includes(e.target.value) ? "0.5" : "1" }))}>{units.map((u) => <option key={u}>{u}</option>)}</select></label></div>
         <div className="row">{field("step", "Step", { type: "number", min: 0.01, step: "any" })}{field("stock", "Stock (optional)", { type: "number", min: 0, step: "any" })}</div>
+        {field("prepMin", pack ? "Time to pick and pack (minutes, optional)" : "Time to prepare (minutes, optional)", { type: "number", min: 0.1, step: "any", placeholder: "Leave empty to use the usual time for your shop" })}
+        {!pack && field("batch", "Made together: how many fit at once (optional)", { type: "number", min: 2, max: 50, step: 1, placeholder: "For example 5 dosas on one griddle" })}
         {field("aliases", "Other names customers say (comma separated)", { placeholder: "chawal, चावल" })}
         <button className="btn block">Save</button>
         {item && <button type="button" className="btn tertiary block" onClick={async () => { if (await confirm(`Delete ${item.name}?`, "It disappears from the menu at once. Orders already taken keep it.", "Delete")) put(items.filter((i) => i.id !== item.id)); }}>Delete item</button>}
@@ -241,6 +284,7 @@ function ShopTab({ P, pack, reload }: { P: Dict; pack: boolean; reload: () => vo
         <div><div className="small muted">Assistant number</div><div className="title">{p.number}</div></div><p>Send your unanswered calls to it by dialing a code from the shop SIM:</p>
         {dial("Turn on (no answer)", p.on)}{dial("Also when busy", p.busy)}{dial("Turn off forwarding", p.off)}<p className="small muted">Forwarding charges follow your SIM plan.</p></div>}
       <SelfOrderCard info={info} onSaved={load} />
+      {P.fulfil !== "instant" && <QueueCard info={info} pack={pack} onSaved={load} />}
       <div><h3 className="label">Shop type</h3><div className="stack tight">{(P.shops || []).map((x: Dict) => <button key={x.id} className={`chip ${x.id === P.id ? "on" : ""}`} onClick={async () => {
         if (x.id === P.id) return;
         if (await confirm("Switch shop type?", "This changes the menu and how orders and payments work. It can't be done while orders are in progress.", "Switch") && await save(show, "/api/shop", { profile: x.id })) load(); }}>{x.id === P.id && <Icon name="check" />}{x.label}</button>)}</div>

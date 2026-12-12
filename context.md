@@ -44,11 +44,30 @@ Prices always come from the shop's menu (`profiles/*.json`), never from a model.
 | `bankmail.js` | IMAP watcher for bank "credited Rs X" mails (email mode); matches exact paise, once only, DKIM/SPF checked |
 | `tenants.js`, `tenant.js` | Shop registry, scrypt-hashed owner PINs, signed tokens, shop codes, pay-link tokens, request-scoped context |
 | `store.js` | Atomic per-shop JSON persistence (tmp file + rename). Swappable for SQLite/Postgres |
+| `plan.js` | What is made first: smart queue with a fairness cap, longest dish first, batching. Used by both the scheduler and the estimates |
+| `eta.js` | Ready-time estimates, delay detection, busy level. One model shaped by the shop: dish-by-dish (canteen, tiffin, restaurant), whole-order (kirana, or kitchen mode "order"), instant (no queue). Learns per-dish and shop-wide |
 | `usage.js` | Per-shop metering and daily quotas (STT, TTS, LLM) |
 | `voice.js`, `telephony.js` | Phone agent, PCM/WAV helpers, pickup-time parsing |
 | `whatsapp.js`, `sms.js` | WhatsApp via Twilio; SMS (mock by default, Exotel optional) |
 | `demo.js` | Deterministic two weeks of sample orders for the test shop |
 | `phrases.js`, `units.js`, `audio.js` | Reply templates per language, quantity formatting, WAV validation |
+
+## Estimates and scheduling (`src/eta.js`)
+
+- Time per dish: owner `prepMin` on the menu item, else a default per shop type (`DEFAULTS`: canteen 4, tiffin 5, restaurant 10, kirana 0.7 per line + 1.5 set-up), blended with what chefs really take (`learn`).
+- Estimate = replay the queue through the workers now on shift (or the owner's "workers" setting) and add the new order; returned as a range, scaled by a learned shop-wide ratio (`calib`).
+- Whole-order shops (kirana, kitchen mode "order") use one task per slip; dish-by-dish shops run each dish line as a task, in parallel. Instant shops have no queue.
+- Each order is stamped (`predRaw`, `predMin`) when work starts; late = 30% plus 1 min past that. Owner limit `maxWaitMin` pauses new self-orders (0 = never).
+- Customer surfaces: self-order page (busy chip, ready-by for the cart), `/track/<pay link token>` live tracker, pay screen. Staff: kitchen cards (ETA, Late), counter chip, owner Today estimate card.
+- Range widens when recent estimates were off (`calib.err`); each hour of day gets its own correction (`calib.hours`). `forecast()` predicts orders and people needed per hour from the same weekday.
+
+### Scheduling rules (`src/plan.js`, owner → Shop)
+
+- `queue`: "smart" (default: a quick order may pass a bigger one that came within its extra work time) or "fifo". `capMin`: nothing waits behind quicker orders longer than this (0 = 10 min, restaurant 20).
+- Within an order the longest dish starts first. Menu item `batch` = how many can be made at once; the chef gets one job covering several orders (`task.extra`). Whole-order shops only reorder slips.
+- Among equally suited chefs, the one free longest gets the job.
+- Pickup slots: `slotMin` (0 = off), `slotCap`. A slot order is held as `scheduled` and released just in time (`leadMs`), like a booked phone order.
+- Late orders are listed first and shown red on the kitchen screen; owner Today names the dishes behind them.
 
 ## Payments (`PAYMENT_MODE`)
 

@@ -214,6 +214,7 @@ dialog.alert .body { display: flex; flex-direction: column; gap: 16px; padding: 
 .orderline { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .orderline.done { opacity: .45; text-decoration: line-through; }
 .late { color: var(--error); }
+.card.late-card { border: 2px solid var(--error); }
 
 /* owner */
 .tabs { display: grid; grid-template-columns: repeat(4, 1fr); flex: none; padding: 8px 0 12px; background: var(--bg); border-top: 1px solid var(--line); }
