@@ -89,7 +89,7 @@ That file has the common ones; add any other from the tables below.
 | `SARVAM_API_KEY` | [Sarvam AI](https://dashboard.sarvam.ai) | spoken input and Sarvam voices |
 | `GROQ_API_KEY` | Groq | hosted model for orders and owner questions; used first when set |
 | `LLAMA_KEY` | your own model server | needed only if that server asks for a key |
-| `PAYTM_MID`, `PAYTM_MERCHANT_KEY` | Paytm | real payments, with `PAYMENT_MODE=paytm` |
+| `EMAIL_IMAP_USER`, `EMAIL_IMAP_PASS` | your mailbox | real payments, with `PAYMENT_MODE=email` (Gmail needs an app password) |
 | `EXOTEL_SID`, `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN` | Exotel | text messages, with `SMS_PROVIDER=exotel` |
 
 ### Secrets you choose
@@ -118,8 +118,11 @@ That file has the common ones; add any other from the tables below.
 | `LIMIT_STT_DAY`, `LIMIT_TTS_CHARS_DAY`, `LIMIT_LLM_DAY` | daily limits per shop |
 | `KITCHEN_LANG` | default kitchen language (`en-IN`) |
 | `TTS_SPEAKER` | Sarvam voice for replies |
-| `PAYMENT_MODE` | `mock` (default) or `paytm` |
-| `PAYTM_HOST`, `PAYTM_POS_ID` | Paytm server and counter ID |
+| `PAYMENT_MODE` | `mock` (default, simulated), `razorpay` (Razorpay; `rzp_test_` keys are Test Mode, no money moves) or `email` (real UPI, confirmed by the bank's credit e-mail) |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | your Razorpay keys, in `razorpay` mode. `PUBLIC_URL` must also be set: the counter QR opens the order's pay page there |
+| `UPI_ID` | the UPI ID that receives the money, in `email` mode |
+| `BANK_ALERT_DOMAIN`, `EMAIL_REQUIRE_AUTH` | only mails from this domain count (`sbi.co.in`); mails must pass DKIM/SPF (`1`) |
+| `EMAIL_IMAP_HOST`, `EMAIL_POLL_SEC`, `EMAIL_FOLDER` | mail server (`imap.gmail.com`), seconds between checks (`5`), folder (`INBOX`) |
 | `PAY_TTL_MIN` | minutes before an unpaid phone order is cancelled (`15`) |
 | `VOICE_PORT`, `VOICE_SHOPS` | separate port for phone endpoints; shop codes allowed to take calls |
 | `PHONE_SHOP` | send every phone order to this shop code |
@@ -160,7 +163,7 @@ On `arena21` the app is the `chitragupta` systemd service, running a copy of the
           ────── Node.js server (live updates, JSON files) ──────  menu · check · book
                  |                  |                  |
           Sarvam speech        Order parser       Payment adapter
-        speech ↔ text       model, or rules      demo mode / Paytm
+        speech ↔ text       model, or rules      demo mode / UPI + bank mail
 ```
 
 1. The microphone audio goes to the server, which turns it into English text and detects the language.
@@ -176,8 +179,8 @@ On `arena21` the app is the `chitragupta` systemd service, running a copy of the
 | **Sarvam AI** text-to-speech (Bulbul) | spoken replies | the browser's own voice is used |
 | **Groq** or a self-hosted **Sarvam 30B** model | understanding free-form orders and open questions | built-in rules handle common orders and questions |
 | **Sarvam voice agent** | phone calls | the counter, kitchen and owner screens keep working |
+| **Your bank's credit-alert e-mail** (read over IMAP) | knowing that a UPI payment arrived | demo mode simulates payment; `npm run check-mail` shows how your bank's mails are read |
 | **Twilio** WhatsApp sandbox | ordering on WhatsApp | the web app, Android app and phone orders keep working |
-| **Paytm** UPI | payment QR and status | demo mode simulates payment; the Paytm adapter is untested without merchant credentials |
 
 ## Shop types
 
@@ -243,7 +246,7 @@ npm test      # 11 offline test files: order flow, kitchen, many shops, phone an
 | Path | Contents |
 |---|---|
 | `server.js`, `src/` | server: orders, kitchen scheduling, parser, speech, payment and SMS adapters, phone tools |
-| `public/` | web app: Counter, Kitchen and Owner |
+| `web/` | web app (React + TypeScript + Vite): Onboarding, Counter, Kitchen, Owner, Admin. `npm run dev:web` for the dev server, `npm run build:web` to build into `web/dist` (the Docker image does this itself) |
 | `android/` | native Android app |
 | `profiles/` | shop types |
 | `docs/` | WhatsApp and phone agent setup, scaling notes, pitch |

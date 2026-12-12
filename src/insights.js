@@ -1,7 +1,8 @@
 // Business insights for the owner: facts computed from the order log, deterministic suggestions, a spoken briefing,
 // and a rules-based answerer (used when no language model is reachable). All numbers come from here, never from a model.
 import { orders, menu, soldOut, isOut } from "./orders.js";
-import { fmtQty } from "../public/units.js";
+import { fmtQty } from "./units.js";
+import { etaStats } from "./eta.js";
 const Tm = (o) => o.startedAt || o.paidAt;       // when the work began (pay-first: payment; pay-after: order taken)
 
 const DAY = 86400000;
@@ -17,6 +18,21 @@ const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
 const friendly = (n) => (n < 8 ? Math.max(1, Math.ceil(n)) : Math.round(n / 5) * 5);
 
+// what customers said about the food: quality 1 to 5, quantity (less | ok | more), and their latest words
+const feedback = (list) => {
+  const rs = list.filter((o) => o.review); if (!rs.length) return { n: 0 };
+  const qty = { less: 0, ok: 0, more: 0 }; rs.forEach((o) => o.review.quantity && qty[o.review.quantity]++);
+  const stars = rs.filter((o) => o.review.quality).map((o) => o.review.quality);
+  const poor = (r) => r.quality <= 2 || r.quantity === "less";
+  return { n: rs.length, avgQuality: r1(avg(stars)), qty, recent: rs.filter((o) => o.review.comment || poor(o.review)).sort((a, b) => b.review.at - a.review.at).slice(0, 5).map((o) => ({ number: o.number, quality: o.review.quality || null, quantity: o.review.quantity || null, comment: o.review.comment })) };
+};
+// how long things took, from the order log: ordering (self-order page), paying, cooking, and the wait to be handed over
+const sec = (xs) => (xs.length ? Math.round(avg(xs)) : null);
+const timing = (list) => {
+  const ord = list.filter((o) => o.orderMs > 0).map((o) => o.orderMs / 1000), pay = list.filter((o) => o.payMs > 0).map((o) => o.payMs / 1000);
+  const cook = list.filter((o) => o.readyAt && Tm(o)).map((o) => (o.readyAt - Tm(o)) / 1000), hand = list.filter((o) => o.deliveredAt && o.readyAt).map((o) => (o.deliveredAt - o.readyAt) / 1000);
+  return { orderSec: sec(ord), orderSlowestSec: ord.length ? Math.round(Math.max(...ord)) : null, orderN: ord.length, paySec: sec(pay), paySlowestSec: pay.length ? Math.round(Math.max(...pay)) : null, payN: pay.length, cookSec: sec(cook), handoverSec: sec(hand) };
+};
 export function facts(now = Date.now()) {
   const t0 = startOfDay(now), all = orders.filter((o) => o.paidAt && (o.shop || "canteen") === menu.id);
   const within = (a, b) => all.filter((o) => o.paidAt >= a && o.paidAt < b);
@@ -43,11 +59,11 @@ export function facts(now = Date.now()) {
   const stock = menu.items.filter((i) => i.stock != null).map((i) => { const perDay = (wq[i.id] || 0) / 7; return { name: i.name, unit: i.unit, stock: i.stock, perDay: r1(perDay), daysLeft: perDay > 0 ? r1(i.stock / perDay) : null }; }).sort((a, b) => (a.daysLeft ?? 99) - (b.daysLeft ?? 99));
   return {
     shop: menu.shop, kind: menu.kindLabel, fulfil: menu.fulfil, generatedAt: now, stock,
-    today: { orders: A.orders, revenue: A.revenue, avgOrder: A.orders ? Math.round(A.revenue / A.orders) : 0, avgWaitMin: r1(avg(today.filter((o) => o.readyAt).map((o) => (o.readyAt - Tm(o)) / 60000))), top: A.items.slice(0, 3).map(({ name, qty }) => ({ name, qty })), cancelled: orders.filter((o) => o.status === "cancelled" && o.createdAt >= t0 && (o.shop || "canteen") === menu.id).length },
+    today: { orders: A.orders, revenue: A.revenue, avgOrder: A.orders ? Math.round(A.revenue / A.orders) : 0, avgWaitMin: r1(avg(today.filter((o) => o.readyAt).map((o) => (o.readyAt - Tm(o)) / 60000))), timing: timing(today), eta: etaStats(today), top: A.items.slice(0, 3).map(({ name, qty }) => ({ name, qty })), cancelled: orders.filter((o) => o.status === "cancelled" && o.createdAt >= t0 && (o.shop || "canteen") === menu.id).length },
     yesterday: { orders: Y.orders, revenue: Y.revenue, ordersByNow: YS.orders, revenueByNow: YS.revenue },
     week: { orders: W.orders, revenue: W.revenue, perDay, top: W.items.slice(0, 3).map(({ name, qty, revenue }) => ({ name, qty, revenue })), slow, peakHour, hourly },
     tomorrow: { prep, basis: sameDays.length ? "same weekday" : "7-day average" },
-    waitPeak: slowest, soldOut: menu.items.filter((m) => isOut(m.id)).map((m) => m.name),
+    waitPeak: slowest, feedback: feedback(week), soldOut: menu.items.filter((m) => isOut(m.id)).map((m) => m.name),
     cooking: orders.filter((o) => o.status === "cooking").length,
   };
 }

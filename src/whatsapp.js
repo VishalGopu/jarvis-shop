@@ -11,7 +11,7 @@ import { parse, applyToCart } from "./parser.js";
 import { say, replyLang } from "./phrases.js";
 import { menu, orders, priceCart, createOrder, isOut, persist } from "./orders.js";
 import { payToken } from "./tenants.js";
-import { lineText, unitPrice } from "../public/units.js";
+import { lineText, unitPrice } from "./units.js";
 
 const env = (k) => (process.env[k] || "").trim();
 export const whatsappEnabled = () => !!(env("TWILIO_ACCOUNT_SID") && env("TWILIO_AUTH_TOKEN") && env("TWILIO_WHATSAPP_FROM"));
