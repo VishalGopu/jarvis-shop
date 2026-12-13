@@ -28,8 +28,17 @@ export async function createShop({ name, profile, pin }, code, { quickJoin = tru
 // ---- demo shop: a published code and owner PIN, so anyone can try an install without signing up (only when DEMO_SHOP is on)
 export const DEMO = { code: "GW2B2J", pin: "123456", name: "Annapurna Tiffins", profile: "tiffin" };
 export const demoOn = () => isMulti() && /^(1|true|yes|on)$/i.test(process.env.DEMO_SHOP || "");
-/** Creates the test shop once. Returns it when newly created, null when it already exists. */
-export const ensureDemoShop = async () => (shopByCode(DEMO.code) ? null : createShop(DEMO, DEMO.code));
+/** Creates the demo shop once. Returns it when newly created, null when it already exists. An existing shop keeps its data, but
+ * its owner PIN is reset to the published one, because the join screen shows that PIN. */
+export async function ensureDemoShop() {
+  const s = shopByCode(DEMO.code);
+  if (!s) return createShop(DEMO, DEMO.code);
+  if (!(await pinOkFor(s, DEMO.pin))) {
+    const pinHash = await hashPin(DEMO.pin, s.salt);
+    await exec("UPDATE shops SET pin_hash = $1 WHERE id = $2", [pinHash, s.id]); s.pinHash = pinHash;
+  }
+  return null;
+}
 
 export const getShop = (id) => shopRows.get(String(id)) || null;
 export const shopByCode = (code) => { const c = String(code || "").trim().toUpperCase(); return [...shopRows.values()].find((s) => s.code === c) || null; };
