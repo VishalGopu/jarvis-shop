@@ -16,7 +16,7 @@ import { asActor } from "./src/actor.js";
 import { handleAccounts, handleRecords } from "./src/account-routes.js";
 import * as auth from "./src/auth.js";
 import { sampleState } from "./src/demo.js";
-import { verifyPayToken, selfToken, verifySelf, payToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, setQuickJoin, locked, failed, cleared, signupAllowed, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
+import { verifyPayToken, selfToken, verifySelf, payToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, setQuickJoin, locked, failed, cleared, signupAllowed, DEMO, demoOn, ensureDemoShop, listedShops } from "./src/tenants.js";
 import { allowed, track, usageView } from "./src/usage.js";
 import { persist, owesAtPickup, startDue, phoneLeadMs, holdForPickup, flush, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, openSlots, addReview, pinLocked, setCatalog, findDish } from "./src/orders.js";
 import { lineText, unitPrice } from "./src/units.js";
@@ -330,6 +330,27 @@ async function serveStatic(res, pathname) {
   }
 }
 
+// ---- public directory: no login. Listed shops with their current wait; the page itself is the separate discover/ folder.
+let directory = { at: 0, shops: [] };
+function publicShops() {
+  if (!isMulti()) return [];
+  if (Date.now() - directory.at < (+process.env.DIRECTORY_CACHE_MS || 10000)) return directory.shops;
+  const shops = listedShops().map((s) => {
+    const t = shopTenant(s.code), { level, lo, hi, ahead, paused } = runIn(t, () => queueSummary());
+    return { code: s.code, name: s.name, type: s.profile, typeLabel: profiles[s.profile]?.label || s.profile, area: s.area, city: s.city, wait: { level, lo, hi, ahead, paused }, orderPath: `/order/${s.code}` };
+  });
+  directory = { at: Date.now(), shops };
+  return shops;
+}
+const DISCOVER = new URL("./discover/", import.meta.url);
+const DISCOVER_FILES = ["index.html", "app.js", "styles.css", "config.js"];
+async function serveDiscover(res, pathname) {
+  if (pathname === "/discover") { res.writeHead(301, { Location: "/discover/" }); return res.end(); }
+  const file = pathname.slice("/discover/".length) || "index.html";
+  if (!DISCOVER_FILES.includes(file)) return json(res, 404, { error: "not found" });
+  res.writeHead(200, { "Content-Type": types[extname(file)], "Cache-Control": "no-cache" }); res.end(await readFile(new URL(file, DISCOVER)));
+}
+
 // ---- gateway: static files, signup/join (multi-shop mode), then authenticate -> pick the shop -> run the app inside that shop's context
 // The visitor's own address, for per-customer limits. Behind a Cloudflare tunnel every request arrives from this machine, and
 // Cloudflare names the real visitor in a header; it is believed only from the machine itself, so others cannot forge it.
@@ -481,6 +502,8 @@ async function gateway(req, res) {
     if (p === "/api/health") return json(res, 200, { ok: true, multi: isMulti(), shopsLoaded: tenants.size });
     if (p === "/api/mode") return json(res, 200, { multi: isMulti(), types: Object.values(profiles).map((x) => ({ id: x.id, label: x.label })), demo: demoOn() ? { code: DEMO.code, pin: DEMO.pin } : null });
     if (req.method === "GET" && p.startsWith("/api/speech/")) return await sendSpeech(res, p.slice(12));   // the address itself is the key: an audio player sends no headers
+    if (p === "/api/public/shops") return req.method === "GET" ? json(res, 200, { shops: publicShops() }) : json(res, 405, { error: "use GET" });
+    if (p === "/discover" || p.startsWith("/discover/")) return await serveDiscover(res, p);
     if (p.startsWith("/phone/")) return await handlePhoneTool(req, res, voiceHooks);
     if (p.startsWith("/pay/")) return await payRoute(req, res, p);
     if (p.startsWith("/api/self/")) return await selfRoute(req, res, p);

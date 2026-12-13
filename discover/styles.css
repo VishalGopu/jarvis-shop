@@ -1,0 +1,33 @@
+:root {
+  color-scheme: light dark;
+  --navy: #012b72; --sky: #00baf2;
+  --bg: #f4f7fb; --card: #fff; --fg: #0b1b33; --muted: #5b6b80; --line: #dfe7f0;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0b1220; --card: #141c2e; --fg: #e8eefc; --muted: #9db0c9; --line: #26324a; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+header { background: var(--navy); color: #fff; padding: 28px 16px; text-align: center; }
+h1 { margin: 0; font-size: 28px; }
+header p { margin: 4px 0 0; opacity: .85; }
+main { max-width: 960px; margin: 0 auto; padding: 16px; }
+input, select { width: 100%; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; }
+input:focus-visible, select:focus-visible, .card:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+.selects { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+label { font-size: 13px; color: var(--muted); }
+label select { margin-top: 2px; color: var(--fg); font-size: 15px; }
+#status { color: var(--muted); font-size: 14px; }
+#shops { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.card { display: flex; gap: 12px; align-items: center; height: 100%; padding: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; color: inherit; text-decoration: none; }
+.card:hover { border-color: var(--sky); }
+.about { flex: 1; min-width: 0; }
+h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.about p { margin: 2px 0 0; font-size: 14px; }
+.kind { color: var(--muted); }
+.wait { flex: none; max-width: 130px; text-align: center; border-radius: 12px; padding: 10px 12px; }
+.wait strong { display: block; font-size: 17px; line-height: 1.25; }
+.wait span { display: block; font-size: 12px; }
+.quiet { background: #e3f8ee; color: #0b6b45; }
+.busy { background: #fff3dc; color: #7a4b00; }
+.full, .paused { background: #fde8e9; color: #8a1f24; }
