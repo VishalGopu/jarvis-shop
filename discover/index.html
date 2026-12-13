@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Food near you, with live waiting times</title>
+  <meta name="description" content="See the shops in your area, how long the wait is right now, and order ahead.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>Food near you</h1>
+    <p>Live waiting times. Pick a shop to order.</p>
+  </header>
+  <main>
+    <form id="filters" autocomplete="off">
+      <input id="q" type="search" placeholder="Search by shop name or area" aria-label="Search">
+      <div class="selects">
+        <label>City<select id="city"></select></label>
+        <label>Area<select id="area"></select></label>
+        <label>Type<select id="type"></select></label>
+        <label>Waiting time
+          <select id="wait">
+            <option value="">Any</option>
+            <option value="10">10 min or less</option>
+            <option value="20">20 min or less</option>
+            <option value="30">30 min or less</option>
+          </select>
+        </label>
+        <label>Sort by
+          <select id="sort">
+            <option value="">Shortest wait</option>
+            <option value="name">Name</option>
+          </select>
+        </label>
+      </div>
+    </form>
+    <p id="status" role="status">Loading shops…</p>
+    <ul id="shops"></ul>
+  </main>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

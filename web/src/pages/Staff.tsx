@@ -76,6 +76,29 @@ export function SecurityCard() {
   );
 }
 
+/** Whether the shop appears on the public page (/discover), and where. */
+export function ListingCard() {
+  const { show } = useShell(), [data, setData] = useState<Dict | null>(null), [busy, setBusy] = useState(false);
+  const load = useCallback(async () => { try { const r = await get("/api/shop/listing"); if (r.error) throw new Error(r.error); setData(r); } catch (e) { show("Failed: " + (e as Error).message); } }, [show]);
+  useEffect(() => { load(); }, [load]);
+  if (!data) return <Skeleton n={1} />;
+  async function submit(e: FormEvent) {
+    e.preventDefault(); setBusy(true);
+    try { const r = await post("/api/shop/listing", { area: data!.area, city: data!.city }); if (r.error) show(r.error); else { setData(r); show(r.listed ? "Your shop is on the public page." : "Your shop is not listed.", "success"); } }
+    catch { show("Can't reach the shop."); }
+    setBusy(false);
+  }
+  return (
+    <form className="card stack tight" onSubmit={submit}>
+      <h3 className="label">Public page</h3>
+      <p className="small muted">Customers can find your shop by area on <a href="/discover/" target="_blank" rel="noreferrer">the public page</a>, with its current waiting time. Leave the area empty to stay off it. Listing shows your shop code, so joining with just the code must be off (under Security).</p>
+      <label className="field"><span>Area</span><input maxLength={60} value={data.area} onChange={(e) => setData({ ...data, area: e.target.value })} /></label>
+      <label className="field"><span>City</span><input maxLength={60} value={data.city} onChange={(e) => setData({ ...data, city: e.target.value })} /></label>
+      <button className="btn secondary block" disabled={busy}>Save</button>
+    </form>
+  );
+}
+
 /** The signed-in person's own password and sign-out. A device joined with the code or PIN can only be disconnected. */
 export function AccountCard() {
   const { show } = useShell(), { confirm } = useDialogs(), signOut = useSignOut(), user = signedInUser();

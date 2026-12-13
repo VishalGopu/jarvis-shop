@@ -2,7 +2,7 @@
 // Permissions are already checked by the gateway (src/rbac.js); everything here is limited to the current shop.
 import * as auth from "./auth.js";
 import { permissionsOf } from "./rbac.js";
-import { getShop, publicShop, setQuickJoin, demoOn, DEMO } from "./tenants.js";
+import { getShop, publicShop, setQuickJoin, setListing, demoOn, DEMO } from "./tenants.js";
 import { audit } from "./db.js";
 import { settled } from "./store.js";
 import { cur } from "./tenant.js";
@@ -10,7 +10,7 @@ import { orderHistory, paymentHistory, auditLog, ordersCsv } from "./history.js"
 
 export async function handleAccounts(req, res, url, { json, body, who }) {
   const p = url.pathname, post = req.method === "POST";
-  if (!/^\/api\/(me|logout|account\/password|staff|security)(\/|$)/.test(p)) return false;
+  if (!/^\/api\/(me|logout|account\/password|staff|security|shop\/listing)(\/|$)/.test(p)) return false;
   const read = async () => JSON.parse((await body(req)).toString() || "{}");
   // the test shop's PIN is public: a visitor must not be able to lock others out of it, or see who else is on it
   if (/^\/api\/(staff|security)/.test(p) && demoOn() && getShop(who.shop).code === DEMO.code) {
@@ -18,6 +18,7 @@ export async function handleAccounts(req, res, url, { json, body, who }) {
     else json(res, 200, p === "/api/staff" ? { users: [], me: null } : { quickJoin: true, sessions: [] });
     return true;
   }
+  if (post && p === "/api/shop/listing" && demoOn() && getShop(who.shop).code === DEMO.code) { json(res, 403, { error: "the demo shop can't be listed publicly. Create your own shop to try it." }); return true; }
   try {
     if (p === "/api/me") json(res, 200, { role: who.role, permissions: permissionsOf(who.role), user: who.userId ? { name: who.name, username: who.username } : null, shop: publicShop(getShop(who.shop)) });
     else if (post && p === "/api/logout") { await auth.endSession(who.shop, who.id); audit(who.shop, who, "signout"); json(res, 200, { ok: true }); }
@@ -39,6 +40,8 @@ export async function handleAccounts(req, res, url, { json, body, who }) {
       audit(who.shop, who, "security.shared_devices", on ? "allowed" : "not allowed"); json(res, 200, { quickJoin: on });
     }
     else if (post && /^\/api\/security\/sessions\/[0-9a-f]{64}\/end$/.test(p)) { const ok = await auth.endSession(who.shop, p.split("/")[4]); if (ok) audit(who.shop, who, "security.device_signed_out"); json(res, ok ? 200 : 404, { ok }); }
+    else if (p === "/api/shop/listing" && !post) { const s = getShop(who.shop); json(res, 200, { area: s.area || "", city: s.city || "", listed: !!s.area && !s.quickJoin, quickJoin: s.quickJoin }); }
+    else if (post && p === "/api/shop/listing") { const r = await setListing(who.shop, await read()); audit(who.shop, who, "shop.public_listing", [r.area, r.city].filter(Boolean).join(", ") || "removed"); json(res, 200, { ...r, listed: !!r.area }); }
     else json(res, 404, { error: "not found" });
   } catch (e) { if (!e.expected) throw e; json(res, 400, { error: e.message }); }
   return true;

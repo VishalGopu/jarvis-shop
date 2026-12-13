@@ -47,6 +47,17 @@ export async function setQuickJoin(id, on) { await exec("UPDATE shops SET quick_
 export const pinOkFor = async (shop, pin) => { try { return timingSafeEqual(Buffer.from(await hashPin(pin, shop.salt), "hex"), Buffer.from(shop.pinHash, "hex")); } catch { return false; } };
 export const publicShop = (s) => ({ id: s.id, name: s.name, profile: s.profile, code: s.code, createdAt: s.createdAt });
 
+// ---- public directory (/discover): a shop appears only when its owner has given an area. A shop that lets phones join with just the
+// shop code never appears, because publishing the code would let anyone open its counter.
+const place = (s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+export async function setListing(id, { area, city }) {
+  const s = getShop(id), a = place(area), c = a ? place(city) : "";
+  if (a && s.quickJoin) throw Object.assign(new Error("First turn off joining with just the shop code (under Security). A public listing shows your shop code."), { expected: true });
+  await exec("UPDATE shops SET area = $1, city = $2 WHERE id = $3", [a, c, id]); Object.assign(s, { area: a, city: c });
+  return { area: a, city: c };
+}
+export const listedShops = () => listShops().filter((s) => s.area && !s.quickJoin);
+
 // ---- signed tokens
 let secret = null;
 function key() {

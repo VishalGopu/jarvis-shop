@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS transactions (id BIGINT GENERATED ALWAYS AS IDENTITY 
 CREATE INDEX IF NOT EXISTS transactions_by_time ON transactions (shop_id, at DESC);
 CREATE TABLE IF NOT EXISTS audit (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, shop_id TEXT NOT NULL, at BIGINT NOT NULL, user_id TEXT, actor TEXT NOT NULL, role TEXT, action TEXT NOT NULL, detail TEXT);
 CREATE INDEX IF NOT EXISTS audit_by_time ON audit (shop_id, at DESC);
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT '';
+ALTER TABLE shops ADD COLUMN IF NOT EXISTS city TEXT NOT NULL DEFAULT '';
 `;
 
 // ---- connection: both drivers give query(sql, params) -> { rows, count } and tx(fn)
@@ -68,7 +70,7 @@ export function ready() {
     hydrated = true;
   })().catch((e) => { opening = null; throw e; }));
 }
-export const shopFromRow = (s) => ({ id: s.id, code: s.code, name: s.name, profile: s.profile, salt: s.salt, pinHash: s.pin_hash, plan: s.plan, quickJoin: s.quick_join, createdAt: s.created_at });
+export const shopFromRow = (s) => ({ id: s.id, code: s.code, name: s.name, profile: s.profile, salt: s.salt, pinHash: s.pin_hash, plan: s.plan, quickJoin: s.quick_join, area: s.area, city: s.city, createdAt: s.created_at });
 export async function query(sql, params = []) { await ready(); return (await conn.query(sql, params)).rows; }
 export async function exec(sql, params = []) { await ready(); return (await conn.query(sql, params)).count; }
 export async function closeDb() {

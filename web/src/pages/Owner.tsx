@@ -7,7 +7,7 @@ import { MicButton } from "../components/MicButton";
 import { useTour } from "../lib/useTour";
 import { base, get, ls, post } from "../lib/api";
 import { HistoryTab } from "./History";
-import { AccountCard, SecurityCard, StaffAccounts } from "./Staff";
+import { AccountCard, ListingCard, SecurityCard, StaffAccounts } from "./Staff";
 import { say } from "../lib/audio";
 import { fmtQty } from "../lib/units";
 import { APP_VERSION } from "../lib/types";
@@ -303,7 +303,7 @@ function ShopTab({ P, pack, reload, settings, security }: { P: Dict; pack: boole
         {([["before", "Pay first", "The order is placed and the kitchen starts only after the payment is confirmed."], ["after", "Pay after", "The order goes to the kitchen at once. The customer pays when it is ready."]] as const).map(([k, t, d]) =>
           <button key={k} className={`chip ${P.payWhen === k ? "on" : ""}`} aria-pressed={P.payWhen === k} onClick={async () => { if (P.payWhen !== k && await save(show, "/api/shop/pay-when", { payWhen: k })) load(); }}>{P.payWhen === k && <Icon name="check" />}{t}</button>)}</div>
         <p className="small muted" style={{ marginTop: 8 }}>{P.payWhen === "after" ? "The order goes to the kitchen at once. The customer pays when it is ready." : "The order is placed and the kitchen starts only after the payment is confirmed."} Change it when no orders are open.</p></div>}</>}
-      {security && <SecurityCard />}
+      {security && <><ListingCard /><SecurityCard /></>}
       {L && <p className="small muted">Today: voice {t.stt || 0}/{L.stt} · speech {t.tts || 0}/{L.tts} characters · model {t.llm || 0}/{L.llm}</p>}
       <p className="small muted">Server: {base() || location.origin} · app version {APP_VERSION}</p>
       <AccountCard />

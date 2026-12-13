@@ -22,6 +22,7 @@ RUN npm ci --omit=dev
 COPY server.js ./
 COPY src ./src
 COPY profiles ./profiles
+COPY discover ./discover
 COPY --from=web /build/web/dist ./web/dist
 
 # runtime data (orders, shops, signing key) lives here and is mounted as a volume
