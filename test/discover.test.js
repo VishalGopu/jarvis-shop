@@ -20,7 +20,7 @@ const [shop] = await listed();
 assert.equal(shop.area, "Indira Nagar");
 assert.equal(shop.orderPath, `/order/${made.shop.code}`);
 assert.ok(shop.wait.hi >= shop.wait.lo);
-assert.deepEqual(Object.keys(shop).sort(), ["area", "city", "code", "name", "orderPath", "type", "typeLabel", "wait"], "nothing private is published");
+assert.deepEqual(Object.keys(shop).sort(), ["area", "city", "code", "demo", "name", "orderPath", "type", "typeLabel", "wait"], "nothing private is published");
 
 await call("POST", "/api/security/quick-join", made.token, { on: true });
 assert.deepEqual(await listed(), [], "hidden while anyone with the code can join");
