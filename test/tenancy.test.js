@@ -51,4 +51,9 @@ assert.equal(runIn(B, () => U.allowed("stt")), true, "another shop is unaffected
 // ---- model gate: bounded concurrency and queue
 const gate = limiter(2, 1); const slow = () => new Promise((r) => setTimeout(() => r("ok"), 30));
 const res = await Promise.allSettled(Array.from({ length: 5 }, () => gate(slow))); assert.equal(res.filter((x) => x.status === "fulfilled").length, 3); assert.equal(res.filter((x) => x.status === "rejected").length, 2);
+// ---- a shop that already holds the demo code takes the published PIN, and is otherwise left as it was
+const old = await T.createShop({ name: "Old Tiffins", profile: "tiffin", pin: "7777" }, T.DEMO.code);
+assert.equal(await T.ensureDemoShop(), null);
+assert.ok(await T.pinOkFor(T.getShop(old.id), T.DEMO.pin)); assert.equal(await T.pinOkFor(T.getShop(old.id), "7777"), false);
+assert.equal(T.shopByCode(T.DEMO.code).name, "Old Tiffins");
 O.flushAll(); console.log("tenancy ok");
