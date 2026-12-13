@@ -42,11 +42,15 @@ function card(s) {
   const link = el("a", "card");
   link.href = new URL(s.orderPath, BASE + "/").href;
   const about = el("div", "about");
+  const title = el("h2", "", s.name);
+  if (s.demo) title.append(el("small", "demo", "Demo"));
   about.append(
-    el("h2", "", s.name),
+    title,
     el("p", "place", [s.area, s.city].filter(Boolean).join(", ")),
     el("p", "kind", s.typeLabel),
   );
+  if (s.wait.delayMin) about.append(el("p", "late", `Running about ${s.wait.delayMin} min late`));
+  if (s.wait.nextSlot) about.append(el("p", "slot", `Next pickup slot ${new Date(s.wait.nextSlot).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`));
   const wait = el("div", `wait ${tone(s.wait)}`);
   wait.append(el("strong", "", waitText(s.wait)), el("span", "", s.wait.ahead ? `${s.wait.ahead} ${s.wait.ahead === 1 ? "order" : "orders"} ahead` : "waiting time"));
   link.append(about, wait);

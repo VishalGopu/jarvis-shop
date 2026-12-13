@@ -28,10 +28,11 @@ import { ask, llmProvider } from "./src/llm.js";
 import { parse, applyTurn, notices, changes, primary as parserName } from "./src/parser.js";
 import { fmtClock } from "./src/telephony.js";
 import { say, replyLang, answerIn } from "./src/phrases.js";
-import { estimateCart, etaAll, etaView, queueSummary, trackView, forecast } from "./src/eta.js";
+import { estimateCart, etaAll, etaView, isLate, queueSummary, trackView, forecast } from "./src/eta.js";
 import { queue as planQueue } from "./src/plan.js";
 import { attachVoice, handlePhoneTool } from "./src/voice.js";
 import { draftOf, placedOrder, tap, converse, catchUp, isInterruption } from "./src/talk.js";
+import { ensureDemoListings, tickDemoShops } from "./src/demo-shops.js";
 import { handleWhatsApp, notifyPaid, notifyReady, whatsappEnabled } from "./src/whatsapp.js";
 
 const types = { ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon", ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".mjs": "text/javascript", ".wasm": "application/wasm", ".onnx": "application/octet-stream", ".webmanifest": "application/manifest+json" };
@@ -375,13 +376,21 @@ async function serveStatic(res, pathname) {
 }
 
 // ---- public directory: no login. Listed shops with their current wait; the page itself is the separate discover/ folder.
-let directory = { at: 0, shops: [] };
+let directory = { at: 0, shops: [] }, lookedAt = 0;
+// how far the most delayed order is past its estimate, and the next pickup time a customer can still book
+const liveWait = () => {
+  const now = Date.now(), q = queueSummary();
+  const delayMin = Math.max(0, ...orders.filter((o) => isLate(o, now)).map((o) => Math.round((now - o.startedAt) / 60e3 - o.predMin)));
+  return { ...q, delayMin, nextSlot: openSlots(q.hi + 2, now, 1)[0]?.at || null };
+};
 function publicShops() {
   if (!isMulti()) return [];
+  lookedAt = Date.now();
   if (Date.now() - directory.at < (+process.env.DIRECTORY_CACHE_MS || 10000)) return directory.shops;
+  if (demoOn()) tickDemoShops(shopTenant);
   const shops = listedShops().map((s) => {
-    const t = shopTenant(s.code), { level, lo, hi, ahead, paused } = runIn(t, () => queueSummary());
-    return { code: s.code, name: s.name, type: s.profile, typeLabel: profiles[s.profile]?.label || s.profile, area: s.area, city: s.city, wait: { level, lo, hi, ahead, paused }, orderPath: `/order/${s.code}` };
+    const t = shopTenant(s.code), { level, lo, hi, ahead, paused, delayMin, nextSlot } = runIn(t, liveWait);
+    return { code: s.code, name: s.name, type: s.profile, typeLabel: (profiles[s.profile]?.label || s.profile).replace(/ \(.*\)$/, ""), area: s.area, city: s.city, demo: !!s.plan?.demo, wait: { level, lo, hi, ahead, paused, delayMin, nextSlot }, orderPath: `/order/${s.code}` };
   });
   directory = { at: Date.now(), shops };
   return shops;
@@ -645,6 +654,12 @@ const voiceHooks = {
   }),
 };
 attachVoice(voiceServer, voiceHooks);
+
+// demo kitchens move only while someone has the public page open, or had it lately: no orders pile up on an unused install
+if (demoOn()) {
+  await ensureDemoListings(shopTenant);
+  setInterval(() => { if (Date.now() - lookedAt < 10 * 60e3) tickDemoShops(shopTenant); }, 15000).unref();
+}
 
 // idle shops are flushed and unloaded so memory follows ACTIVE shops, not registered ones
 if (isMulti()) setInterval(() => { const idle = +process.env.TENANT_IDLE_MS || 15 * 60e3; for (const [id, t] of tenants) if (Date.now() - t.lastUsed > idle && t.clients.size === 0 && !runIn(t, () => orders.some((o) => o.status === "scheduled"))) unloadTenant(id); }, 60e3).unref();   // a shop with phone orders waiting stays loaded so they start on time

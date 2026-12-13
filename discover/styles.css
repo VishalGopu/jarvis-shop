@@ -24,7 +24,9 @@ label select { margin-top: 2px; color: var(--fg); font-size: 15px; }
 .about { flex: 1; min-width: 0; }
 h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 .about p { margin: 2px 0 0; font-size: 14px; }
-.kind { color: var(--muted); }
+.kind, .slot { color: var(--muted); }
+.late { color: #e5484d; font-weight: 600; }
+.demo { display: inline-block; white-space: nowrap; margin-left: 8px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; font-weight: 600; color: var(--muted); vertical-align: middle; }
 .wait { flex: none; max-width: 130px; text-align: center; border-radius: 12px; padding: 10px 12px; }
 .wait strong { display: block; font-size: 17px; line-height: 1.25; }
 .wait span { display: block; font-size: 12px; }
